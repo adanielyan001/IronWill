@@ -23,49 +23,97 @@ async function saveState(s:State){await AsyncStorage.setItem(KEY,JSON.stringify(
 async function loadSettings():Promise<Settings>{const raw=await AsyncStorage.getItem(SETTINGS_KEY);return raw?{...defaultSettings,...JSON.parse(raw)}:defaultSettings;}
 async function saveSettings(s:Settings){await AsyncStorage.setItem(SETTINGS_KEY,JSON.stringify(s));}
 
-export default function Home(){
-  const systemScheme=useColorScheme();
-  const [s,setS]=useState<State>(initial); const [settings,setSettings]=useState<Settings>(defaultSettings); const [loaded,setLoaded]=useState(false);
-  const [goal,setGoal]=useState(""); const [due,setDue]=useState(""); const [energy,setEnergy]=useState(3); const [loading,setLoading]=useState(false);
-  const [coach,setCoach]=useState(""); const [coachInput,setCoachInput]=useState(""); const [tab,setTab]=useState<"today"|"coach"|"study"|"stats">("today"); const [settingsOpen,setSettingsOpen]=useState(false);
+export default function Home() {
+  const systemScheme = useColorScheme();
 
-  useEffect(()=>{(async()=>{const [st,se]=await Promise.all([loadState(),loadSettings()]);setS(st);setGoal(st.goal);setDue(st.due);setEnergy(st.energy??3);setSettings(se);setLoaded(true); if(se.notifications) Notifications.requestPermissionsAsync();})();},[]);
-  const lang=settings.language; const dark=settings.themeMode==="dark"||(settings.themeMode==="system"&&systemScheme==="dark"); const accent=hslToHex(settings.accentHue,82,50);
-  const colors={bg:dark?"#0c0a09":"#f6f3ee",card:dark?"#1c1917":"#ffffff",text:dark?"#fafaf9":"#292524",muted:dark?"#a8a29e":"#78716c",border:dark?"#292524":"#e7e5e4",input:dark?"#171412":"#fafaf9",hero:dark?"#000000":"#1c1917",soft:mix(accent,dark?0.78:0.9)};
-  const styles=makeStyles(colors,accent);
-  const todays=useMemo(()=>s.tasks.filter(t=>t.date===today()),[s.tasks]); const completed=todays.filter(t=>t.done).length; const pct=todays.length?Math.round(completed/todays.length*100):0;
-  const update=async(next:State)=>{setS(next);await saveState(next);};
-  const updateSettings=async(next:Settings)=>{setSettings(next);await saveSettings(next);};
-  const accent = hslToHex(settings.accentHue, 82, 50);
-  const colors = useMemo(() => getPalette(dark, accent), [dark, accent]);
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [s, setS] = useState<State>(initial);
+  const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [loaded, setLoaded] = useState(false);
 
-  async function createPlan(){if(!goal.trim()||!due)return Alert.alert("IronWill",tr(lang,"goalDeadline"));setLoading(true);try{const result=await ai("plan",{goal,due,level:s.level??3,difficulty:s.difficulty,energy,language:lang,history:s.tasks.slice(-10).map(t=>({title:t.title,done:t.done}))});const tasks=(result.tasks||[]).map((x:any,i:number)=>({id:`${Date.now()}-${i}`,title:x.title,time:x.time||"18:00",min:Math.max(5,Math.min(60,Number(x.min)||25)),done:false,date:today(),quiz:x.quiz}));await update({...s,goal,due,energy,tasks:[...s.tasks.filter(t=>t.date!==today()),...tasks]});}catch(e:any){Alert.alert("AI",e?.message||tr(lang,"planError"));}finally{setLoading(false);}}
-  async function coachAsk(){if(!coachInput.trim())return;setLoading(true);try{const answer=await ai("coach",{goal:s.goal,energy,progress:pct,question:coachInput,language:lang});setCoach(answer.text);setCoachInput("");}catch(e:any){Alert.alert("AI Coach",e?.message||tr(lang,"aiError"));}finally{setLoading(false);}}
-  async function toggleTask(task:Task){const next={...task,done:!task.done};const tasks=s.tasks.map(t=>t.id===task.id?next:t);await update({...s,tasks,xp:Math.max(0,s.xp+(next.done?10:-10))});}
+  const [goal, setGoal] = useState("");
+  const [due, setDue] = useState("");
+  const [energy, setEnergy] = useState(3);
+  const [loading, setLoading] = useState(false);
 
-  if(!loaded)return <SafeAreaView style={[styles.safe,{justifyContent:"center",alignItems:"center"}]}><Text style={{color:colors.text}}>IronWill</Text></SafeAreaView>;
-  return <SafeAreaView style={styles.safe}>
-    <View style={styles.header}><View><Text style={styles.brand}>Iron<Text style={{color:accent}}>Will</Text></Text><Text style={styles.muted}>AI goal assistant • {tr(lang,"todayShort")}</Text></View><View style={styles.headerRight}><View style={[styles.badge,{backgroundColor:colors.soft}]}><Text style={[styles.badgeText,{color:accent}]}>{s.xp} XP</Text></View><Pressable onPress={()=>setSettingsOpen(true)} style={[styles.gear,{borderColor:colors.border,backgroundColor:colors.card}]}><Text style={{fontSize:20}}>⚙️</Text></Pressable></View></View>
-    <ScrollView contentContainerStyle={styles.content}>
-      {tab==="today"&&<>
-        <View style={[styles.hero,{backgroundColor:colors.hero}]}><Text style={[styles.kicker,{color:accent}]}>{tr(lang,"goalAssistant").toUpperCase()}</Text><Text style={styles.heroTitle}>{s.goal||tr(lang,"goalAssistant")}</Text><Text style={{color:"#d6d3d1"}}>{pct}% • {tr(lang,"energy").toLowerCase()} {energy}/5</Text><View style={styles.progress}><View style={[styles.progressFill,{width:`${pct}%`,backgroundColor:accent}]}/></View></View>
-        <Card title={tr(lang,"goalAssistant")} styles={styles}><Text style={styles.text}>{tr(lang,"goalAssistantText")}</Text></Card>
-        <Card title={tr(lang,"energy")} styles={styles}><View style={styles.row}>{[1,2,3,4,5].map(n=><Pressable key={n} onPress={async()=>{setEnergy(n);await update({...s,energy:n})}} style={[styles.energy,n===energy&&{backgroundColor:colors.soft,borderColor:accent}]}><Text style={{color:colors.text}}>{n}</Text></Pressable>)}</View><Text style={styles.small}>{tr(lang,"energyHint")}</Text></Card>
-        <Card title={tr(lang,"goalDeadline")} styles={styles}><TextInput value={goal} onChangeText={setGoal} placeholder={tr(lang,"goalPlaceholder")} placeholderTextColor={colors.muted} style={[styles.input,{color:colors.text,borderColor:colors.border,backgroundColor:colors.input}]}/><TextInput value={due} onChangeText={setDue} placeholder={tr(lang,"duePlaceholder")} placeholderTextColor={colors.muted} style={[styles.input,{color:colors.text,borderColor:colors.border,backgroundColor:colors.input}]}/><Button title={loading?tr(lang,"aiThinking"):tr(lang,"createPlan")} onPress={createPlan} disabled={loading} styles={styles} accent={accent}/></Card>
-        <Card title={`${tr(lang,"tasks")} • ${completed}/${todays.length}`} styles={styles}>{todays.length===0?<Text style={styles.muted}>{tr(lang,"noTasks")}</Text>:todays.map(t=><Pressable key={t.id} onPress={()=>toggleTask(t)} style={styles.task}><View style={[styles.checkbox,t.done&&{backgroundColor:accent,borderColor:accent}]}><Text style={{color:"#fff"}}>{t.done?"✓":""}</Text></View><View style={{flex:1}}><Text style={[styles.taskTitle,t.done&&styles.done]}>{t.title}</Text><Text style={styles.small}>{t.time} • {t.min} {tr(lang,"minutes")}</Text></View></Pressable>)}</Card>
-        <Card title={tr(lang,"recoveryTitle")} styles={styles}><Text style={styles.text}>{tr(lang,"recoveryText")}</Text><Button title={tr(lang,"recover")} styles={styles} accent={accent} onPress={async()=>{if(!todays.some(t=>!t.done))return Alert.alert("IronWill",tr(lang,"allDone"));setLoading(true);try{const r=await ai("recovery",{goal:s.goal,tasks:todays.filter(t=>!t.done),energy,language:lang});const ids=new Set(todays.filter(t=>!t.done).map(t=>t.id));const newTasks=s.tasks.map(t=>ids.has(t.id)?{...t,title:r.tasks.find((x:any)=>x.id===t.id)?.title||"5 min",min:5}:t);await update({...s,tasks:newTasks,difficulty:Math.max(1,s.difficulty-1)});}catch(e:any){Alert.alert("AI",e?.message||tr(lang,"aiError"));}finally{setLoading(false)}}}/></Card>
-      </>}
-      {tab==="coach"&&<Card title="AI Coach" styles={styles}><Text style={styles.text}>{tr(lang,"coachIntro")}</Text>{coach?<View style={[styles.answer,{backgroundColor:colors.soft}]}><Text style={styles.text}>{coach}</Text></View>:null}<TextInput value={coachInput} onChangeText={setCoachInput} multiline placeholder={tr(lang,"coachPlaceholder")} placeholderTextColor={colors.muted} style={[styles.input,{height:110,color:colors.text,borderColor:colors.border,backgroundColor:colors.input}]}/><Button title={loading?"…":tr(lang,"ask")} onPress={coachAsk} disabled={loading} styles={styles} accent={accent}/></Card>}
-      {tab==="study"&&<Study lang={lang} styles={styles} colors={colors} accent={accent}/>} 
-      {tab==="stats"&&<Stats s={s} pct={pct} lang={lang} styles={styles} accent={accent}/>} 
-    </ScrollView>
-    <View style={[styles.nav,{backgroundColor:colors.card,borderColor:colors.border}]}><Nav label={tr(lang,"today")} active={tab==="today"} onPress={()=>setTab("today")} styles={styles} accent={accent}/><Nav label={tr(lang,"coach")} active={tab==="coach"} onPress={()=>setTab("coach")} styles={styles} accent={accent}/><Nav label={tr(lang,"study")} active={tab==="study"} onPress={()=>setTab("study")} styles={styles} accent={accent}/><Nav label={tr(lang,"stats")} active={tab==="stats"} onPress={()=>setTab("stats")} styles={styles} accent={accent}/></View>
-    <SettingsModal open={settingsOpen} onClose={()=>setSettingsOpen(false)} settings={settings} update={updateSettings} lang={lang} colors={colors} accent={accent} dark={dark} />
-    <LanguageGate settings={settings} update={updateSettings} lang={lang} colors={colors} accent={accent} />
-  </SafeAreaView>;
-}
+  const [coach, setCoach] = useState("");
+  const [coachInput, setCoachInput] = useState("");
 
+  const [tab, setTab] = useState<
+    "today" | "coach" | "study" | "stats"
+  >("today");
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [st, se] = await Promise.all([
+          loadState(),
+          loadSettings(),
+        ]);
+
+        setS(st);
+        setGoal(st.goal);
+        setDue(st.due);
+        setEnergy(st.energy ?? 3);
+        setSettings(se);
+        setLoaded(true);
+
+        if (se.notifications) {
+          await Notifications.requestPermissionsAsync();
+        }
+      } catch (error) {
+        console.error("Failed to load app data:", error);
+        setLoaded(true);
+      }
+    })();
+  }, []);
+
+  const lang = settings.language;
+
+  const dark =
+    settings.themeMode === "dark" ||
+    (settings.themeMode === "system" && systemScheme === "dark");
+
+  const accent = hslToHex(
+    settings.accentHue,
+    82,
+    50
+  );
+
+  const colors = {
+    bg: dark ? "#0c0a09" : "#f6f3ee",
+    card: dark ? "#1c1917" : "#ffffff",
+    text: dark ? "#fafaf9" : "#292524",
+    muted: dark ? "#a8a29e" : "#78716c",
+    border: dark ? "#292524" : "#e7e5e4",
+    input: dark ? "#171412" : "#fafaf9",
+    hero: dark ? "#000000" : "#1c1917",
+    soft: mix(accent, dark ? 0.78 : 0.9),
+  };
+
+  const styles = makeStyles(colors, accent);
+
+  const todays = useMemo(
+    () => s.tasks.filter((t) => t.date === today()),
+    [s.tasks]
+  );
+
+  const completed = todays.filter((t) => t.done).length;
+
+  const pct = todays.length
+    ? Math.round((completed / todays.length) * 100)
+    : 0;
+
+  const update = async (next: State) => {
+    setS(next);
+    await saveState(next);
+  };
+
+  const updateSettings = async (next: Settings) => {
+    setSettings(next);
+    await saveSettings(next);
+  };
 function LanguageGate({settings,update,lang,colors,accent}:{settings:Settings;update:(s:Settings)=>Promise<void>;lang:Lang;colors:any;accent:string}){
   const [open,setOpen]=useState(false);
   useEffect(()=>{AsyncStorage.getItem("ironwill_language_selected").then(v=>setOpen(v!=="1"));},[]);
