@@ -3,6 +3,9 @@ import express from "express";
 import cors from "cors";
 import OpenAI from "openai";
 
+GEMINI_API_KEY="AQ.Ab8RN6LjA3h10YJaLWXy0knc2fnWFZ1K_lpOOVtplg0MB6wYaw"
+PORT=3000
+
 const app = express();
 app.use(cors());
 app.use(express.json({limit:"2mb"}));
@@ -75,3 +78,30 @@ ${payload.text}`;
 
 app.get("/health",(_,res)=>res.json({ok:true}));
 app.listen(Number(process.env.PORT||8000),"0.0.0.0",()=>console.log("IronWill AI server running"));
+
+async function askGemini(prompt, schemaHint = "") {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY не задан на сервере");
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `${prompt}\n${schemaHint}` }] }],
+      generationConfig: {
+        temperature: 0.5,
+        responseMimeType: "application/json",
+      },
+    }),
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
+  }
+
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+  return JSON.parse(rawText);
+}
