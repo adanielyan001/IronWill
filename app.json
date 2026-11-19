@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "IronWill",
+    "slug": "ironwill",
+    "version": "1.1.0",
+    "orientation": "portrait",
+    "scheme": "ironwill",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-router",
+      "expo-notifications",
+      ["expo-localization", {"supportedLocales": ["ru", "en", "hy"]}],
+      ["expo-location", {
+        "locationAlwaysAndWhenInUsePermission": "IronWill uses your location to power the optional Home Assistant and goal reminders.",
+        "isAndroidBackgroundLocationEnabled": true,
+        "isAndroidForegroundServiceEnabled": true,
+        "isIosBackgroundLocationEnabled": true
+      }],
+      ["expo-image-picker", {"photosPermission": "IronWill uses photos as optional proof of completed work."}]
+    ],
+    "android": {
+      "package": "com.ironwill.app",
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "POST_NOTIFICATIONS"]
+    },
+    "ios": {
+      "bundleIdentifier": "com.ironwill.app",
+      "supportsTablet": false,
+      "infoPlist": {
+        "UIBackgroundModes": ["location", "remote-notification"],
+        "NSLocationWhenInUseUsageDescription": "IronWill uses your location for the optional Home Assistant.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "IronWill uses your location in the background for the optional Home Assistant.",
+        "NSLocationAlwaysUsageDescription": "IronWill uses your location in the background for the optional Home Assistant."
+      }
+    },
+    "extra": {"apiUrl": "http://YOUR_SERVER_IP:8000"}
+  }
+}
