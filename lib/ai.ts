@@ -4,7 +4,7 @@ const API_URL = (Constants.expoConfig?.extra?.apiUrl || "").replace(/\/$/, "");
 const TIMEOUT_MS = 20000;
 
 const GEMINI_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.8-flash";
 
 export async function ai(action: string, payload: any) {
   if (!GEMINI_KEY) {
@@ -33,4 +33,3 @@ export async function ai(action: string, payload: any) {
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
   return JSON.parse(text);
 }
-
