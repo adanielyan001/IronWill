@@ -32,6 +32,6 @@
         "NSLocationAlwaysUsageDescription": "IronWill uses your location in the background for the optional Home Assistant."
       }
     },
-    "extra": {"apiUrl": "http://YOUR_SERVER_IP:8000"}
+    "extra": {"apiUrl": "185.167.217.93:3000"}
   }
 }
