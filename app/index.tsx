@@ -7,6 +7,8 @@ import { ai } from "../lib/ai";
 import { detectLanguage, LANGS, Lang, tr, T } from "../lib/i18n";
 import { hslToHex, mix, ThemeMode } from "../lib/theme";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
+import { StyleSheet } from "react-native";
+import { Palette } from "../lib/theme";
 
 export type Task = { id:string; title:string; time:string; min:number; done:boolean; date:string; quiz?:{q:string;a:string}[] };
 export type State = { goal:string; due:string; level?:number; levelSummary?:string; difficulty:number; tasks:Task[]; xp:number; streak:number; energy?:number };
@@ -135,9 +137,183 @@ function HueSlider({ value, onChange }: { value: number; onChange: (v: number) =
 
 function MiniSlider({min,max,value,onChange,accent}:{min:number;max:number;value:number;onChange:(v:number)=>void;accent:string}){const width=useRef(1);const pan=useRef(PanResponder.create({onStartShouldSetPanResponder:()=>true,onMoveShouldSetPanResponder:()=>true,onPanResponderGrant:e=>onChange(Math.round(min+Math.max(0,Math.min(1,e.nativeEvent.locationX/width.current))*(max-min))),onPanResponderMove:e=>onChange(Math.round(min+Math.max(0,Math.min(1,e.nativeEvent.locationX/width.current))*(max-min)))})).current;return <View onLayout={e=>width.current=e.nativeEvent.layout.width} {...pan.panHandlers} style={modalStyles.miniTrack}><View style={{height:"100%",width:`${((value-min)/(max-min))*100}%`,backgroundColor:accent,borderRadius:8}}/><View style={[modalStyles.miniThumb,{left:`${((value-min)/(max-min))*100}%`,backgroundColor:accent}]}/></View>}
 
-function Study({lang,styles,colors,accent}:{lang:Lang;styles:any;colors:any;accent:string}){const[text,setText]=useState("");const[cards,setCards]=useState<{q:string;a:string}[]>([]);const[busy,setBusy]=useState(false);return <Card title={tr(lang,"studyTitle")} styles={styles}><TextInput value={text} onChangeText={setText} multiline placeholder={tr(lang,"studyPlaceholder")} placeholderTextColor={colors.muted} style={[styles.input,{height:150,color:colors.text,borderColor:colors.border,backgroundColor:colors.input}]}/><Button title={busy?tr(lang,"aiCards"):tr(lang,"flashcards")} disabled={busy} onPress={async()=>{setBusy(true);try{const r=await ai("study",{text:text.slice(0,12000),language:lang});setCards(r.cards||[]);}catch(e:any){Alert.alert("AI",e?.message||tr(lang,"aiError"));}finally{setBusy(false)}}} styles={styles} accent={accent}/>{cards.map((c,i)=><View key={i} style={[styles.answer,{backgroundColor:colors.soft}]}><Text style={styles.taskTitle}>{c.q}</Text><Text style={styles.small}>{c.a}</Text></View>)}</Card>}
+function Study({
+  lang,
+  styles,
+  colors,
+  accent,
+}: {
+  lang: Lang;
+  styles: any;
+  colors: Palette;
+  accent: string;
+}) {
+  const [text, setText] = useState("");
+  const [cards, setCards] = useState<{ q: string; a: string }[]>([]);
+  const [revealed, setRevealed] = useState<Record<number, boolean>>({});
+  const [busy, setBusy] = useState(false);
 
-function Stats({s,pct,lang,styles,accent}:{s:State;pct:number;lang:Lang;styles:any;accent:string}){return <><Card title={tr(lang,"discipline")} styles={styles}><Text style={[styles.big,{color:accent}]}>{pct}%</Text><Text style={styles.muted}>{tr(lang,"todayShort")}</Text></Card><Card title={tr(lang,"progress")} styles={styles}><Text style={styles.text}>{tr(lang,"xp")}: {s.xp}</Text><Text style={styles.text}>{tr(lang,"level")}: {s.level??"—"}/10</Text><Text style={styles.text}>{tr(lang,"streak")}: {s.streak}</Text><Text style={styles.text}>{tr(lang,"difficulty")}: {s.difficulty}/5</Text></Card><Card title={tr(lang,"mainDifference")} styles={styles}><Text style={styles.text}>{tr(lang,"mainDifferenceText")}</Text></Card></>}
+  const toggleCard = (i: number) =>
+    setRevealed((prev) => ({ ...prev, [i]: !prev[i] }));
+
+  const revealedCount = Object.values(revealed).filter(Boolean).length;
+
+  return (
+    <>
+      <Card title={tr(lang, "studyTitle")} styles={styles}>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          multiline
+          placeholder={tr(lang, "studyPlaceholder")}
+          placeholderTextColor={colors.muted}
+          style={[
+            styles.input,
+            {
+              height: 140,
+              textAlignVertical: "top",
+              color: colors.text,
+              borderColor: colors.border,
+              backgroundColor: colors.input,
+            },
+          ]}
+        />
+        <Button
+          title={busy ? tr(lang, "aiCards") : tr(lang, "flashcards")}
+          disabled={busy || !text.trim()}
+          onPress={async () => {
+            setBusy(true);
+            try {
+              const r = await ai("study", {
+                text: text.slice(0, 12000),
+                language: lang,
+              });
+              setCards(r.cards || []);
+              setRevealed({});
+            } catch (e: any) {
+              Alert.alert("AI", e?.message || tr(lang, "aiError"));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          styles={styles}
+          accent={accent}
+        />
+      </Card>
+
+      {cards.length > 0 && (
+        <Card
+          title={`Flashcards • ${revealedCount}/${cards.length}`}
+          styles={styles}
+        >
+          {cards.map((c, i) => {
+            const open = !!revealed[i];
+            return (
+              <Pressable
+                key={i}
+                onPress={() => toggleCard(i)}
+                style={[
+                  styles.flashcard,
+                  {
+                    borderColor: open ? accent : colors.border,
+                    backgroundColor: open ? colors.soft : colors.input,
+                  },
+                ]}
+              >
+                <View style={styles.flashHead}>
+                  <Text style={[styles.flashBadge, { color: accent }]}>
+                    #{i + 1}
+                  </Text>
+                  <Text style={styles.small}>{open ? "▲" : "▼"}</Text>
+                </View>
+                <Text style={styles.taskTitle}>{c.q}</Text>
+                {open && (
+                  <View
+                    style={[
+                      styles.flashAnswer,
+                      { borderTopColor: colors.border },
+                    ]}
+                  >
+                    <Text style={styles.text}>{c.a}</Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </Card>
+      )}
+    </>
+  );
+}
+
+function Stats({
+  s,
+  pct,
+  lang,
+  styles,
+  colors,
+  accent,
+}: {
+  s: State;
+  pct: number;
+  lang: Lang;
+  styles: any;
+  colors: Palette;
+  accent: string;
+}) {
+  const totalDone = s.tasks.filter((t) => t.done).length;
+  const metrics = [
+    { label: tr(lang, "xp"), value: `${s.xp}` },
+    { label: tr(lang, "level"), value: `${s.level ?? 1}/10` },
+    { label: tr(lang, "streak"), value: `${s.streak}` },
+    { label: tr(lang, "difficulty"), value: `${s.difficulty}/5` },
+  ];
+
+  return (
+    <>
+      <Card title={tr(lang, "discipline")} styles={styles}>
+        <View style={styles.statHeroRow}>
+          <Text style={[styles.big, { color: accent }]}>{pct}%</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.taskTitle}>{tr(lang, "todayShort")}</Text>
+            <Text style={styles.small}>
+              {tr(lang, "tasks")}: {totalDone}/{s.tasks.length}
+            </Text>
+          </View>
+        </View>
+        <View style={[styles.progress, { backgroundColor: colors.border }]}>
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${pct}%`, backgroundColor: accent },
+            ]}
+          />
+        </View>
+      </Card>
+
+      <View style={styles.statGrid}>
+        {metrics.map((m) => (
+          <View
+            key={m.label}
+            style={[
+              styles.statTile,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.statValue, { color: accent }]}>{m.value}</Text>
+            <Text style={styles.small} numberOfLines={1}>
+              {m.label}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      <Card title={tr(lang, "mainDifference")} styles={styles}>
+        <Text style={styles.text}>{tr(lang, "mainDifferenceText")}</Text>
+      </Card>
+    </>
+  );
+}
 
 function Card({title,children,styles}:{title:string;children:React.ReactNode;styles:any}){return <View style={styles.card}><Text style={styles.cardTitle}>{title}</Text>{children}</View>}
 
@@ -172,7 +348,256 @@ function Nav({
   );
 }
 
-function makeStyles(c:any,accent:string){return StyleSheet.create({safe:{flex:1,backgroundColor:c.bg},content:{padding:16,paddingBottom:100},header:{padding:16,paddingTop:10,flexDirection:"row",justifyContent:"space-between",alignItems:"center"},headerRight:{flexDirection:"row",alignItems:"center",gap:8},brand:{fontSize:30,fontWeight:"900",color:c.text},muted:{color:c.muted},badge:{paddingHorizontal:12,paddingVertical:8,borderRadius:20},badgeText:{fontWeight:"800"},gear:{width:42,height:42,borderRadius:21,borderWidth:1,alignItems:"center",justifyContent:"center"},hero:{borderRadius:24,padding:22,marginBottom:14},kicker:{fontWeight:"800",fontSize:12},heroTitle:{color:"#fff",fontSize:26,fontWeight:"800",marginVertical:8},progress:{height:10,backgroundColor:"#3f3a35",borderRadius:8,marginTop:14,overflow:"hidden"},progressFill:{height:"100%"},card:{backgroundColor:c.card,borderRadius:18,padding:16,marginBottom:14,borderWidth:1,borderColor:c.border},cardTitle:{fontWeight:"800",fontSize:15,marginBottom:12,color:c.text},input:{borderWidth:1,borderRadius:12,padding:12,marginBottom:10,fontSize:16},button:{padding:13,borderRadius:12,alignItems:"center",marginTop:4},buttonText:{color:"#fff",fontWeight:"800"},row:{flexDirection:"row",gap:8},energy:{width:42,height:42,borderRadius:21,borderWidth:1,borderColor:c.border,alignItems:"center",justifyContent:"center"},small:{color:c.muted,fontSize:13,marginTop:4},text:{fontSize:15,lineHeight:22,color:c.text},task:{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:12,borderTopWidth:1,borderTopColor:c.border},checkbox:{width:26,height:26,borderRadius:8,borderWidth:1.5,borderColor:c.muted,alignItems:"center",justifyContent:"center"},taskTitle:{fontWeight:"700",fontSize:15,color:c.text},done:{textDecorationLine:"line-through",color:c.muted},answer:{padding:13,borderRadius:12,marginTop:10},big:{fontSize:56,fontWeight:"900"},nav:{position:"absolute",left:10,right:10,bottom:10,borderRadius:18,borderWidth:1,flexDirection:"row",padding:6},navItem:{flex:1,padding:11,alignItems:"center",borderRadius:13},navText:{fontSize:12,color:c.muted},navTextOn:{fontSize:12,color:"#fff",fontWeight:"800"}})}
+export function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    safe: {
+      flex: 1,
+      backgroundColor: c.bg,
+    },
+    content: {
+      padding: 16,
+      paddingBottom: 100,
+    },
+    header: {
+      padding: 16,
+      paddingTop: 10,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    headerRight: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    brand: {
+      fontSize: 30,
+      fontWeight: "900",
+      color: c.text,
+    },
+    muted: {
+      color: c.muted,
+    },
+    badge: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 20,
+      backgroundColor: c.soft,
+    },
+    badgeText: {
+      fontWeight: "800",
+      color: c.accent,
+    },
+    gear: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.card,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    hero: {
+      borderRadius: 24,
+      padding: 22,
+      marginBottom: 14,
+      backgroundColor: c.hero,
+    },
+    kicker: {
+      fontWeight: "800",
+      fontSize: 12,
+      color: c.accent,
+    },
+    heroTitle: {
+      color: c.onAccent,
+      fontSize: 26,
+      fontWeight: "800",
+      marginVertical: 8,
+    },
+    progress: {
+      height: 10,
+      backgroundColor: c.track,
+      borderRadius: 8,
+      marginTop: 14,
+      overflow: "hidden",
+    },
+    progressFill: {
+      height: "100%",
+      backgroundColor: c.accent,
+    },
+    card: {
+      backgroundColor: c.card,
+      borderRadius: 18,
+      padding: 16,
+      marginBottom: 14,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    cardTitle: {
+      fontWeight: "800",
+      fontSize: 15,
+      marginBottom: 12,
+      color: c.text,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.input,
+      color: c.text,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 10,
+      fontSize: 16,
+    },
+    button: {
+      padding: 13,
+      borderRadius: 12,
+      alignItems: "center",
+      marginTop: 4,
+      backgroundColor: c.accent,
+    },
+    buttonText: {
+      color: c.onAccent,
+      fontWeight: "800",
+    },
+    row: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    energy: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      borderWidth: 1,
+      borderColor: c.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    small: {
+      color: c.muted,
+      fontSize: 13,
+      marginTop: 4,
+    },
+    text: {
+      fontSize: 15,
+      lineHeight: 22,
+      color: c.text,
+    },
+    task: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
+    },
+    checkbox: {
+      width: 26,
+      height: 26,
+      borderRadius: 8,
+      borderWidth: 1.5,
+      borderColor: c.muted,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    taskTitle: {
+      fontWeight: "700",
+      fontSize: 15,
+      color: c.text,
+    },
+    done: {
+      textDecorationLine: "line-through",
+      color: c.muted,
+    },
+    answer: {
+      padding: 13,
+      borderRadius: 12,
+      marginTop: 10,
+      backgroundColor: c.soft,
+    },
+    big: {
+      fontSize: 56,
+      fontWeight: "900",
+      color: c.accent,
+    },
+    nav: {
+      position: "absolute",
+      left: 10,
+      right: 10,
+      bottom: 10,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.card,
+      flexDirection: "row",
+      padding: 6,
+    },
+    navItem: {
+      flex: 1,
+      padding: 11,
+      alignItems: "center",
+      borderRadius: 13,
+    },
+    navText: {
+      fontSize: 12,
+      color: c.muted,
+    },
+    navTextOn: {
+      fontSize: 12,
+      color: c.onAccent,
+      fontWeight: "800",
+    },
+    flashcard: {
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 14,
+      marginBottom: 10,
+    },
+    flashHead: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 6,
+    },
+    flashBadge: {
+      fontWeight: "900",
+      fontSize: 12,
+      color: c.accent,
+    },
+    flashAnswer: {
+      marginTop: 10,
+      paddingTop: 10,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
+    },
+    statHeroRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 16,
+    },
+    statGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+      marginBottom: 14,
+    },
+    statTile: {
+      flexGrow: 1,
+      flexBasis: "46%",
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.card,
+      borderRadius: 16,
+      padding: 16,
+    },
+    statValue: {
+      fontSize: 28,
+      fontWeight: "900",
+      color: c.accent,
+    },
+  });
+}
 
 const gateStyles=StyleSheet.create({overlay:{flex:1,backgroundColor:"rgba(0,0,0,.55)",justifyContent:"center",padding:20},box:{borderRadius:24,padding:22},title:{fontSize:28,fontWeight:"900",marginBottom:8},text:{fontSize:15,lineHeight:22,marginBottom:18},lang:{flexDirection:"row",alignItems:"center",gap:12,padding:15,borderWidth:1,borderRadius:14,marginBottom:10},langText:{fontSize:16,fontWeight:"700",flex:1}});
 const modalStyles=StyleSheet.create({head:{padding:16,flexDirection:"row",justifyContent:"space-between",alignItems:"center"},title:{fontSize:24,fontWeight:"900"},section:{fontSize:17,fontWeight:"900",marginTop:18,marginBottom:10},hint:{fontSize:13,lineHeight:19,marginBottom:10},wrap:{flexDirection:"row",flexWrap:"wrap",gap:8},choice:{paddingHorizontal:14,paddingVertical:11,borderRadius:12,borderWidth:1},label:{fontSize:14,fontWeight:"700",marginTop:12,marginBottom:7},toggle:{minHeight:52,padding:12,borderWidth:1,borderRadius:14,flexDirection:"row",alignItems:"center"},switch:{width:44,height:24,borderRadius:12,padding:2},knob:{width:20,height:20,borderRadius:10,backgroundColor:"#fff"},action:{padding:14,borderWidth:1,borderRadius:14,marginTop:12},input:{borderWidth:1,borderRadius:12,padding:12,fontSize:16},save:{padding:15,borderRadius:14,alignItems:"center",marginTop:24},preview:{height:44,borderRadius:12,alignItems:"center",justifyContent:"center",marginTop:10},hueTrack:{height:22,borderRadius:11,marginVertical:12,overflow:"hidden",backgroundColor:"red",position:"relative"},hueThumb:{position:"absolute",top:-2,width:26,height:26,borderRadius:13,borderWidth:3,borderColor:"#fff",marginLeft:-13},miniTrack:{height:8,borderRadius:8,backgroundColor:"#e7e5e4",marginVertical:10,position:"relative"},miniThumb:{position:"absolute",top:-5,width:18,height:18,borderRadius:9,marginLeft:-9}});
