@@ -143,7 +143,34 @@ function Card({title,children,styles}:{title:string;children:React.ReactNode;sty
 
 function Button({title,onPress,disabled,styles,accent}:{title:string;onPress:()=>void;disabled?:boolean;styles:any;accent:string}){return <Pressable disabled={disabled} onPress={onPress} style={[styles.button,{backgroundColor:accent},disabled&&{opacity:.5}]}><Text style={styles.buttonText}>{title}</Text></Pressable>}
 
-function Nav({label,active,onPress,styles,accent}:{label:string;active:boolean;onPress:()=>void;styles:any;accent:string}){return <Pressable onPress={onPress} style={[styles.navItem,active&&{backgroundColor:accent}]}><Text style={active?styles.navTextOn:styles.navText}>{label}</Text></Pressable>}
+function Nav({
+  label,
+  active,
+  onPress,
+  styles,
+  colors,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  styles: any;
+  colors: Palette;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.navItem, active && { backgroundColor: colors.accent }]}
+    >
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={active ? styles.navTextOn : styles.navText}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
 function makeStyles(c:any,accent:string){return StyleSheet.create({safe:{flex:1,backgroundColor:c.bg},content:{padding:16,paddingBottom:100},header:{padding:16,paddingTop:10,flexDirection:"row",justifyContent:"space-between",alignItems:"center"},headerRight:{flexDirection:"row",alignItems:"center",gap:8},brand:{fontSize:30,fontWeight:"900",color:c.text},muted:{color:c.muted},badge:{paddingHorizontal:12,paddingVertical:8,borderRadius:20},badgeText:{fontWeight:"800"},gear:{width:42,height:42,borderRadius:21,borderWidth:1,alignItems:"center",justifyContent:"center"},hero:{borderRadius:24,padding:22,marginBottom:14},kicker:{fontWeight:"800",fontSize:12},heroTitle:{color:"#fff",fontSize:26,fontWeight:"800",marginVertical:8},progress:{height:10,backgroundColor:"#3f3a35",borderRadius:8,marginTop:14,overflow:"hidden"},progressFill:{height:"100%"},card:{backgroundColor:c.card,borderRadius:18,padding:16,marginBottom:14,borderWidth:1,borderColor:c.border},cardTitle:{fontWeight:"800",fontSize:15,marginBottom:12,color:c.text},input:{borderWidth:1,borderRadius:12,padding:12,marginBottom:10,fontSize:16},button:{padding:13,borderRadius:12,alignItems:"center",marginTop:4},buttonText:{color:"#fff",fontWeight:"800"},row:{flexDirection:"row",gap:8},energy:{width:42,height:42,borderRadius:21,borderWidth:1,borderColor:c.border,alignItems:"center",justifyContent:"center"},small:{color:c.muted,fontSize:13,marginTop:4},text:{fontSize:15,lineHeight:22,color:c.text},task:{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:12,borderTopWidth:1,borderTopColor:c.border},checkbox:{width:26,height:26,borderRadius:8,borderWidth:1.5,borderColor:c.muted,alignItems:"center",justifyContent:"center"},taskTitle:{fontWeight:"700",fontSize:15,color:c.text},done:{textDecorationLine:"line-through",color:c.muted},answer:{padding:13,borderRadius:12,marginTop:10},big:{fontSize:56,fontWeight:"900"},nav:{position:"absolute",left:10,right:10,bottom:10,borderRadius:18,borderWidth:1,flexDirection:"row",padding:6},navItem:{flex:1,padding:11,alignItems:"center",borderRadius:13},navText:{fontSize:12,color:c.muted},navTextOn:{fontSize:12,color:"#fff",fontWeight:"800"}})}
 
