@@ -372,24 +372,28 @@ function Nav({
   label,
   active,
   onPress,
-  styles,
-  colors,
 }: {
   label: string;
   active: boolean;
   onPress: () => void;
-  styles: any;
-  colors: Palette;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.navItem, active && { backgroundColor: colors.accent }]}
+      style={[
+        styles.navItem,
+        active && {
+          backgroundColor: accent,
+        },
+      ]}
     >
       <Text
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        style={active ? styles.navTextOn : styles.navText}
+        style={[
+          styles.navText,
+          active && {
+            color: "#ffffff",
+          },
+        ]}
       >
         {label}
       </Text>
