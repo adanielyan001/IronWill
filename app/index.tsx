@@ -85,13 +85,64 @@ function SettingsModal({open,onClose,settings,update,lang,colors,accent,dark}:{o
 }
 
 function Section({title,colors}:{title:string;colors:any}){return <Text style={[modalStyles.section,{color:colors.text}]}>{title}</Text>}
+
 function Toggle({label,value,onChange,colors,accent}:{label:string;value:boolean;onChange:(v:boolean)=>void;colors:any;accent:string}){return <Pressable onPress={()=>onChange(!value)} style={[modalStyles.toggle,{borderColor:colors.border,backgroundColor:colors.card}]}><Text style={{color:colors.text,fontWeight:"700",flex:1}}>{label}</Text><View style={[modalStyles.switch,{backgroundColor:value?accent:colors.border}]}><View style={[modalStyles.knob,{transform:[{translateX:value?20:2}]}]}/></View></Pressable>}
-function HueSlider({value,onChange}:{value:number;onChange:(v:number)=>void}){const width=useRef(1);const pan=useRef(PanResponder.create({onStartShouldSetPanResponder:()=>true,onMoveShouldSetPanResponder:()=>true,onPanResponderGrant:(e)=>onChange(Math.max(0,Math.min(360,(e.nativeEvent.locationX/width.current)*360))),onPanResponderMove:(e)=>onChange(Math.max(0,Math.min(360,(e.nativeEvent.locationX/width.current)*360)))})).current;return <View onLayout={e=>width.current=e.nativeEvent.layout.width} {...pan.panHandlers} style={modalStyles.hueTrack}>{Array.from({length:12}).map((_,i)=><View key={i} style={{position:"absolute",left:`${(i/12)*100}%`,width:`${100/12+0.5}%`,top:0,bottom:0,backgroundColor:hslToHex(i*30,82,50)}}/>)}<View style={[modalStyles.hueThumb,{left:`${(value/360)*100}%`,backgroundColor:hslToHex(value,82,50)}]}/></View>}
+
+function HueSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const width = useRef(1);
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) =>
+        onChange(Math.max(0, Math.min(360, (e.nativeEvent.locationX / width.current) * 360))),
+      onPanResponderMove: (e) =>
+        onChange(Math.max(0, Math.min(360, (e.nativeEvent.locationX / width.current) * 360))),
+    })
+  ).current;
+
+  return (
+    <View style={{ justifyContent: "center", marginVertical: 12 }}>
+      <View
+        onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
+        {...pan.panHandlers}
+        style={[modalStyles.hueTrack, { marginVertical: 0 }]}
+      >
+        {Array.from({ length: 12 }).map((_, i) => (
+          <View
+            key={i}
+            style={{
+              position: "absolute",
+              left: `${(i / 12) * 100}%`,
+              width: `${100 / 12 + 0.5}%`,
+              top: 0,
+              bottom: 0,
+              backgroundColor: hslToHex(i * 30, 82, 50),
+            }}
+          />
+        ))}
+      </View>
+      <View
+        pointerEvents="none"
+        style={[
+          modalStyles.hueThumb,
+          { top: -2, left: `${(value / 360) * 100}%`, backgroundColor: hslToHex(value, 82, 50) },
+        ]}
+      />
+    </View>
+  );
+}
+
 function MiniSlider({min,max,value,onChange,accent}:{min:number;max:number;value:number;onChange:(v:number)=>void;accent:string}){const width=useRef(1);const pan=useRef(PanResponder.create({onStartShouldSetPanResponder:()=>true,onMoveShouldSetPanResponder:()=>true,onPanResponderGrant:e=>onChange(Math.round(min+Math.max(0,Math.min(1,e.nativeEvent.locationX/width.current))*(max-min))),onPanResponderMove:e=>onChange(Math.round(min+Math.max(0,Math.min(1,e.nativeEvent.locationX/width.current))*(max-min)))})).current;return <View onLayout={e=>width.current=e.nativeEvent.layout.width} {...pan.panHandlers} style={modalStyles.miniTrack}><View style={{height:"100%",width:`${((value-min)/(max-min))*100}%`,backgroundColor:accent,borderRadius:8}}/><View style={[modalStyles.miniThumb,{left:`${((value-min)/(max-min))*100}%`,backgroundColor:accent}]}/></View>}
+
 function Study({lang,styles,colors,accent}:{lang:Lang;styles:any;colors:any;accent:string}){const[text,setText]=useState("");const[cards,setCards]=useState<{q:string;a:string}[]>([]);const[busy,setBusy]=useState(false);return <Card title={tr(lang,"studyTitle")} styles={styles}><TextInput value={text} onChangeText={setText} multiline placeholder={tr(lang,"studyPlaceholder")} placeholderTextColor={colors.muted} style={[styles.input,{height:150,color:colors.text,borderColor:colors.border,backgroundColor:colors.input}]}/><Button title={busy?tr(lang,"aiCards"):tr(lang,"flashcards")} disabled={busy} onPress={async()=>{setBusy(true);try{const r=await ai("study",{text:text.slice(0,12000),language:lang});setCards(r.cards||[]);}catch(e:any){Alert.alert("AI",e?.message||tr(lang,"aiError"));}finally{setBusy(false)}}} styles={styles} accent={accent}/>{cards.map((c,i)=><View key={i} style={[styles.answer,{backgroundColor:colors.soft}]}><Text style={styles.taskTitle}>{c.q}</Text><Text style={styles.small}>{c.a}</Text></View>)}</Card>}
+
 function Stats({s,pct,lang,styles,accent}:{s:State;pct:number;lang:Lang;styles:any;accent:string}){return <><Card title={tr(lang,"discipline")} styles={styles}><Text style={[styles.big,{color:accent}]}>{pct}%</Text><Text style={styles.muted}>{tr(lang,"todayShort")}</Text></Card><Card title={tr(lang,"progress")} styles={styles}><Text style={styles.text}>{tr(lang,"xp")}: {s.xp}</Text><Text style={styles.text}>{tr(lang,"level")}: {s.level??"—"}/10</Text><Text style={styles.text}>{tr(lang,"streak")}: {s.streak}</Text><Text style={styles.text}>{tr(lang,"difficulty")}: {s.difficulty}/5</Text></Card><Card title={tr(lang,"mainDifference")} styles={styles}><Text style={styles.text}>{tr(lang,"mainDifferenceText")}</Text></Card></>}
+
 function Card({title,children,styles}:{title:string;children:React.ReactNode;styles:any}){return <View style={styles.card}><Text style={styles.cardTitle}>{title}</Text>{children}</View>}
+
 function Button({title,onPress,disabled,styles,accent}:{title:string;onPress:()=>void;disabled?:boolean;styles:any;accent:string}){return <Pressable disabled={disabled} onPress={onPress} style={[styles.button,{backgroundColor:accent},disabled&&{opacity:.5}]}><Text style={styles.buttonText}>{title}</Text></Pressable>}
+
 function Nav({label,active,onPress,styles,accent}:{label:string;active:boolean;onPress:()=>void;styles:any;accent:string}){return <Pressable onPress={onPress} style={[styles.navItem,active&&{backgroundColor:accent}]}><Text style={active?styles.navTextOn:styles.navText}>{label}</Text></Pressable>}
 
 function makeStyles(c:any,accent:string){return StyleSheet.create({safe:{flex:1,backgroundColor:c.bg},content:{padding:16,paddingBottom:100},header:{padding:16,paddingTop:10,flexDirection:"row",justifyContent:"space-between",alignItems:"center"},headerRight:{flexDirection:"row",alignItems:"center",gap:8},brand:{fontSize:30,fontWeight:"900",color:c.text},muted:{color:c.muted},badge:{paddingHorizontal:12,paddingVertical:8,borderRadius:20},badgeText:{fontWeight:"800"},gear:{width:42,height:42,borderRadius:21,borderWidth:1,alignItems:"center",justifyContent:"center"},hero:{borderRadius:24,padding:22,marginBottom:14},kicker:{fontWeight:"800",fontSize:12},heroTitle:{color:"#fff",fontSize:26,fontWeight:"800",marginVertical:8},progress:{height:10,backgroundColor:"#3f3a35",borderRadius:8,marginTop:14,overflow:"hidden"},progressFill:{height:"100%"},card:{backgroundColor:c.card,borderRadius:18,padding:16,marginBottom:14,borderWidth:1,borderColor:c.border},cardTitle:{fontWeight:"800",fontSize:15,marginBottom:12,color:c.text},input:{borderWidth:1,borderRadius:12,padding:12,marginBottom:10,fontSize:16},button:{padding:13,borderRadius:12,alignItems:"center",marginTop:4},buttonText:{color:"#fff",fontWeight:"800"},row:{flexDirection:"row",gap:8},energy:{width:42,height:42,borderRadius:21,borderWidth:1,borderColor:c.border,alignItems:"center",justifyContent:"center"},small:{color:c.muted,fontSize:13,marginTop:4},text:{fontSize:15,lineHeight:22,color:c.text},task:{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:12,borderTopWidth:1,borderTopColor:c.border},checkbox:{width:26,height:26,borderRadius:8,borderWidth:1.5,borderColor:c.muted,alignItems:"center",justifyContent:"center"},taskTitle:{fontWeight:"700",fontSize:15,color:c.text},done:{textDecorationLine:"line-through",color:c.muted},answer:{padding:13,borderRadius:12,marginTop:10},big:{fontSize:56,fontWeight:"900"},nav:{position:"absolute",left:10,right:10,bottom:10,borderRadius:18,borderWidth:1,flexDirection:"row",padding:6},navItem:{flex:1,padding:11,alignItems:"center",borderRadius:13},navText:{fontSize:12,color:c.muted},navTextOn:{fontSize:12,color:"#fff",fontWeight:"800"}})}
