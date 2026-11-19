@@ -5,9 +5,8 @@ import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ai } from "../lib/ai";
 import { detectLanguage, LANGS, Lang, tr, T } from "../lib/i18n";
-import { hslToHex, mix, ThemeMode } from "../lib/theme";
+import { getPalette, hslToHex, mix, Palette, ThemeMode } from "../lib/theme";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
-import { Palette } from "../lib/theme";
 
 export type Task = { id:string; title:string; time:string; min:number; done:boolean; date:string; quiz?:{q:string;a:string}[] };
 export type State = { goal:string; due:string; level?:number; levelSummary?:string; difficulty:number; tasks:Task[]; xp:number; streak:number; energy?:number };
