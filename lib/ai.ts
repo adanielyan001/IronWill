@@ -1,35 +1,29 @@
 import Constants from "expo-constants";
 
-const API_URL = (Constants.expoConfig?.extra?.apiUrl || "").replace(/\/$/, "");
-const TIMEOUT_MS = 20000;
-
-const GEMINI_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
-const MODEL = "gemini-3.8-flash";
+const configuredUrl = Constants.expoConfig?.extra?.apiUrl || "";
+const API_URL = configuredUrl
+  ? `${/^https?:\/\//i.test(configuredUrl) ? "" : "http://"}${configuredUrl}`.replace(/\/$/, "")
+  : "";
+const TIMEOUT_MS = 30000;
 
 export async function ai(action: string, payload: any) {
-  if (!GEMINI_KEY) {
-    throw new Error("Задай EXPO_PUBLIC_GEMINI_API_KEY в окружении.");
-  }
-
-  const prompt = `Action: ${action}\nPayload: ${JSON.stringify(payload)}\nОтветь строго валидным JSON без markdown-ограждений.`;
-
-  const r = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`,
-    {
+  if (!API_URL) throw new Error("AI server URL is missing. Set extra.apiUrl in app.json.");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(`${API_URL}/ai`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json" },
-      }),
-    }
-  );
-
-  const data = await r.json();
-  if (!r.ok) {
-    throw new Error(data?.error?.message || `HTTP ${r.status}`);
+      body: JSON.stringify({ action, payload }),
+      signal: controller.signal,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data?.error || `AI server returned HTTP ${response.status}`);
+    return data;
+  } catch (error: any) {
+    if (error?.name === "AbortError") throw new Error("AI request timed out. Check that the AI server is running and reachable.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-  return JSON.parse(text);
 }
