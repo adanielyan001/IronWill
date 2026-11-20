@@ -59,11 +59,18 @@ type Settings = {
 type AppColors = Palette & {
   onAccent: string;
   track: string;
+  glassBorder: string;
 };
 
 const KEY = "ironwill_state_v2";
 const SETTINGS_KEY = "ironwill_settings_v2";
 const today = () => new Date().toISOString().slice(0, 10);
+
+const addDays = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+};
 
 const initial: State = {
   goal: "",
@@ -160,10 +167,11 @@ export default function Home() {
     muted: dark ? "#a8a29e" : "#78716c",
     border: dark ? "#292524" : "#e7e5e4",
     input: dark ? "#171412" : "#fafaf9",
-    hero: dark ? "#000000" : "#1c1917",
+    hero: dark ? "#141110" : "#1c1917",
     soft: mix(accent, dark ? 0.78 : 0.9),
     onAccent: "#ffffff",
     track: dark ? "#292524" : "#44403c",
+    glassBorder: dark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)",
   };
 
   const styles = makeStyles(colors, accent);
@@ -174,6 +182,7 @@ export default function Home() {
   );
 
   const completed = todays.filter((t) => t.done).length;
+  const hasUnfinished = todays.some((t) => !t.done);
 
   const pct = todays.length
     ? Math.round((completed / todays.length) * 100)
@@ -188,6 +197,43 @@ export default function Home() {
     setSettings(next);
     await saveSettings(next);
   };
+
+  async function runRecovery() {
+    const unfinished = todays.filter((t) => !t.done);
+    if (unfinished.length === 0) {
+      return Alert.alert("IronWill", tr(lang, "allDone"));
+    }
+    setLoading(true);
+    try {
+      const r = await ai("recovery", {
+        goal: s.goal,
+        tasks: unfinished,
+        energy,
+        language: lang,
+      });
+      const ids = new Set(unfinished.map((t) => t.id));
+      const recoveredList = Array.isArray(r?.tasks) ? r.tasks : [];
+      const newTasks = s.tasks.map((t) =>
+        ids.has(t.id)
+          ? {
+              ...t,
+              title:
+                recoveredList.find((x: any) => x.id === t.id)?.title || "5 min",
+              min: 5,
+            }
+          : t
+      );
+      await update({
+        ...s,
+        tasks: newTasks,
+        difficulty: Math.max(1, s.difficulty - 1),
+      });
+    } catch (e: any) {
+      Alert.alert("AI", e?.message || tr(lang, "aiError"));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function createPlan() {
     if (!goal.trim() || !due) {
@@ -262,7 +308,7 @@ export default function Home() {
       <SafeAreaView
         style={[styles.safe, { justifyContent: "center", alignItems: "center" }]}
       >
-        <Text style={{ color: colors.text }}>IronWill</Text>
+        <Text style={{ color: colors.text, fontWeight: "800" }}>IronWill</Text>
       </SafeAreaView>
     );
   }
@@ -289,24 +335,55 @@ export default function Home() {
               { borderColor: colors.border, backgroundColor: colors.card },
             ]}
           >
-            <Text style={{ fontSize: 20 }}>⚙️</Text>
+            <Text style={{ fontSize: 19 }}>⚙️</Text>
           </Pressable>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         {tab === "today" && (
           <>
-            <View style={[styles.hero, { backgroundColor: colors.hero }]}>
-              <Text style={[styles.kicker, { color: accent }]}>
-                {tr(lang, "goalAssistant").toUpperCase()}
-              </Text>
-              <Text style={styles.heroTitle}>
+            <View
+              style={[
+                styles.hero,
+                {
+                  backgroundColor: colors.hero,
+                  borderColor: colors.glassBorder,
+                },
+              ]}
+            >
+              <View style={styles.heroTopRow}>
+                <Text style={[styles.kicker, { color: accent }]}>
+                  {tr(lang, "goalAssistant").toUpperCase()}
+                </Text>
+                <View style={styles.heroPctPill}>
+                  <Text style={styles.heroPctText}>{pct}%</Text>
+                </View>
+              </View>
+
+              <Text style={styles.heroTitle} numberOfLines={2}>
                 {s.goal || tr(lang, "goalAssistant")}
               </Text>
-              <Text style={{ color: "#d6d3d1" }}>
-                {pct}% • {tr(lang, "energy").toLowerCase()} {energy}/5
-              </Text>
+
+              <View style={styles.heroChips}>
+                <View style={styles.heroChip}>
+                  <Text style={styles.heroChipText}>⚡ {energy}/5</Text>
+                </View>
+                <View style={styles.heroChip}>
+                  <Text style={styles.heroChipText}>
+                    🔥 {tr(lang, "streak")}: {s.streak}
+                  </Text>
+                </View>
+                <View style={styles.heroChip}>
+                  <Text style={styles.heroChipText}>
+                    🎯 {s.difficulty}/5
+                  </Text>
+                </View>
+              </View>
+
               <View style={styles.progress}>
                 <View
                   style={[
@@ -315,6 +392,18 @@ export default function Home() {
                   ]}
                 />
               </View>
+
+              {hasUnfinished && (
+                <Pressable
+                  onPress={runRecovery}
+                  disabled={loading}
+                  style={styles.heroActionPill}
+                >
+                  <Text style={styles.heroActionText}>
+                    🛟 {tr(lang, "recover")}
+                  </Text>
+                </Pressable>
+              )}
             </View>
 
             <Card title={tr(lang, "goalAssistant")} styles={styles}>
@@ -323,24 +412,39 @@ export default function Home() {
 
             <Card title={tr(lang, "energy")} styles={styles}>
               <View style={styles.row}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <Pressable
-                    key={n}
-                    onPress={async () => {
-                      setEnergy(n);
-                      await update({ ...s, energy: n });
-                    }}
-                    style={[
-                      styles.energy,
-                      n === energy && {
-                        backgroundColor: colors.soft,
-                        borderColor: accent,
-                      },
-                    ]}
-                  >
-                    <Text style={{ color: colors.text }}>{n}</Text>
-                  </Pressable>
-                ))}
+                {[1, 2, 3, 4, 5].map((n) => {
+                  const active = n === energy;
+                  return (
+                    <Pressable
+                      key={n}
+                      onPress={async () => {
+                        setEnergy(n);
+                        await update({ ...s, energy: n });
+                      }}
+                      style={[
+                        styles.energy,
+                        active && {
+                          backgroundColor: accent,
+                          borderColor: accent,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: active ? "#ffffff" : colors.text,
+                          fontWeight: active ? "800" : "600",
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {n}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={styles.energyScaleLabels}>
+                <Text style={styles.microLabel}>1 • Low</Text>
+                <Text style={styles.microLabel}>5 • Peak</Text>
               </View>
               <Text style={styles.small}>{tr(lang, "energyHint")}</Text>
             </Card>
@@ -360,6 +464,40 @@ export default function Home() {
                   },
                 ]}
               />
+
+              <View style={styles.presetRow}>
+                {[
+                  { label: "+0d", date: addDays(0) },
+                  { label: "+3d", date: addDays(3) },
+                  { label: "+7d", date: addDays(7) },
+                  { label: "+30d", date: addDays(30) },
+                ].map((p) => {
+                  const selected = due === p.date;
+                  return (
+                    <Pressable
+                      key={p.label}
+                      onPress={() => setDue(p.date)}
+                      style={[
+                        styles.presetChip,
+                        {
+                          borderColor: selected ? accent : colors.border,
+                          backgroundColor: selected ? colors.soft : colors.input,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.presetChipText,
+                          { color: selected ? accent : colors.muted },
+                        ]}
+                      >
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
               <TextInput
                 value={due}
                 onChangeText={setDue}
@@ -374,6 +512,7 @@ export default function Home() {
                   },
                 ]}
               />
+
               <Button
                 title={loading ? tr(lang, "aiThinking") : tr(lang, "createPlan")}
                 onPress={createPlan}
@@ -394,7 +533,7 @@ export default function Home() {
                   <Pressable
                     key={t.id}
                     onPress={() => toggleTask(t)}
-                    style={styles.task}
+                    style={[styles.task, t.done && { opacity: 0.65 }]}
                   >
                     <View
                       style={[
@@ -405,15 +544,38 @@ export default function Home() {
                         },
                       ]}
                     >
-                      <Text style={{ color: "#fff" }}>{t.done ? "✓" : ""}</Text>
+                      <Text style={{ color: "#fff", fontWeight: "800" }}>
+                        {t.done ? "✓" : ""}
+                      </Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.taskTitle, t.done && styles.done]}>
                         {t.title}
                       </Text>
-                      <Text style={styles.small}>
-                        {t.time} • {t.min} {tr(lang, "minutes")}
-                      </Text>
+                      <View style={styles.taskMetaRow}>
+                        <View style={styles.metaPill}>
+                          <Text style={styles.metaPillText}>🕒 {t.time}</Text>
+                        </View>
+                        <View style={styles.metaPill}>
+                          <Text style={styles.metaPillText}>
+                            {t.min} {tr(lang, "minutes")}
+                          </Text>
+                        </View>
+                        {t.quiz && t.quiz.length > 0 && (
+                          <View
+                            style={[
+                              styles.metaPill,
+                              { backgroundColor: colors.soft },
+                            ]}
+                          >
+                            <Text
+                              style={[styles.metaPillText, { color: accent }]}
+                            >
+                              Quiz ({t.quiz.length})
+                            </Text>
+                          </View>
+                        )}
+                      </View>
                     </View>
                   </Pressable>
                 ))
@@ -426,43 +588,8 @@ export default function Home() {
                 title={tr(lang, "recover")}
                 styles={styles}
                 accent={accent}
-                onPress={async () => {
-                  const unfinished = todays.filter((t) => !t.done);
-                  if (unfinished.length === 0) {
-                    return Alert.alert("IronWill", tr(lang, "allDone"));
-                  }
-                  setLoading(true);
-                  try {
-                    const r = await ai("recovery", {
-                      goal: s.goal,
-                      tasks: unfinished,
-                      energy,
-                      language: lang,
-                    });
-                    const ids = new Set(unfinished.map((t) => t.id));
-                    const recoveredList = Array.isArray(r?.tasks) ? r.tasks : [];
-                    const newTasks = s.tasks.map((t) =>
-                      ids.has(t.id)
-                        ? {
-                            ...t,
-                            title:
-                              recoveredList.find((x: any) => x.id === t.id)
-                                ?.title || "5 min",
-                            min: 5,
-                          }
-                        : t
-                    );
-                    await update({
-                      ...s,
-                      tasks: newTasks,
-                      difficulty: Math.max(1, s.difficulty - 1),
-                    });
-                  } catch (e: any) {
-                    Alert.alert("AI", e?.message || tr(lang, "aiError"));
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
+                disabled={loading}
+                onPress={runRecovery}
               />
             </Card>
           </>
@@ -486,6 +613,7 @@ export default function Home() {
                 styles.input,
                 {
                   height: 110,
+                  textAlignVertical: "top",
                   color: colors.text,
                   borderColor: colors.border,
                   backgroundColor: colors.input,
@@ -525,6 +653,7 @@ export default function Home() {
         ]}
       >
         <Nav
+          icon="📅"
           label={tr(lang, "today")}
           active={tab === "today"}
           onPress={() => setTab("today")}
@@ -532,6 +661,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
+          icon="💬"
           label={tr(lang, "coach")}
           active={tab === "coach"}
           onPress={() => setTab("coach")}
@@ -539,6 +669,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
+          icon="🧠"
           label={tr(lang, "study")}
           active={tab === "study"}
           onPress={() => setTab("study")}
@@ -546,6 +677,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
+          icon="📊"
           label={tr(lang, "stats")}
           active={tab === "stats"}
           onPress={() => setTab("stats")}
@@ -873,6 +1005,25 @@ function SettingsModal({
               <Text style={[modalStyles.label, { color: colors.text }]}>
                 {tr(lang, "returnTime")}: {local.returnTime}
               </Text>
+              <View style={modalStyles.wrap}>
+                {["19:00", "20:00", "21:00", "22:00"].map((tm) => (
+                  <Pressable
+                    key={tm}
+                    onPress={() => setLocal({ ...local, returnTime: tm })}
+                    style={[
+                      modalStyles.choice,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor:
+                          local.returnTime === tm ? colors.soft : colors.card,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: colors.text }}>{tm}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={{ height: 8 }} />
               <TextInput
                 value={local.returnTime}
                 onChangeText={(v) => setLocal({ ...local, returnTime: v })}
@@ -1092,7 +1243,10 @@ function MiniSlider({
       <View
         style={[
           modalStyles.miniThumb,
-          { left: `${((value - min) / (max - min)) * 100}%`, backgroundColor: accent },
+          {
+            left: `${((value - min) / (max - min)) * 100}%`,
+            backgroundColor: accent,
+          },
         ]}
       />
     </View>
@@ -1323,12 +1477,14 @@ function Button({
 }
 
 function Nav({
+  icon,
   label,
   active,
   onPress,
   styles,
   accent,
 }: {
+  icon: string;
   label: string;
   active: boolean;
   onPress: () => void;
@@ -1340,7 +1496,13 @@ function Nav({
       onPress={onPress}
       style={[styles.navItem, active && { backgroundColor: accent }]}
     >
-      <Text style={[styles.navText, active && styles.navTextOn]}>{label}</Text>
+      <Text style={{ fontSize: 14, marginBottom: 2 }}>{icon}</Text>
+      <Text
+        numberOfLines={1}
+        style={[styles.navText, active && styles.navTextOn]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -1353,11 +1515,12 @@ export function makeStyles(c: AppColors, accent: string) {
     },
     content: {
       padding: 16,
-      paddingBottom: 100,
+      paddingBottom: 112,
     },
     header: {
-      padding: 16,
+      paddingHorizontal: 16,
       paddingTop: 10,
+      paddingBottom: 8,
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
@@ -1371,9 +1534,11 @@ export function makeStyles(c: AppColors, accent: string) {
       fontSize: 30,
       fontWeight: "900",
       color: c.text,
+      letterSpacing: -0.6,
     },
     muted: {
       color: c.muted,
+      fontSize: 13,
     },
     badge: {
       paddingHorizontal: 12,
@@ -1384,6 +1549,7 @@ export function makeStyles(c: AppColors, accent: string) {
     badgeText: {
       fontWeight: "800",
       color: accent,
+      fontVariant: ["tabular-nums"],
     },
     gear: {
       width: 42,
@@ -1396,44 +1562,108 @@ export function makeStyles(c: AppColors, accent: string) {
       justifyContent: "center",
     },
     hero: {
-      borderRadius: 24,
+      borderRadius: 26,
       padding: 22,
       marginBottom: 14,
       backgroundColor: c.hero,
+      borderWidth: 1,
+      borderColor: c.glassBorder,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.16,
+      shadowRadius: 20,
+      elevation: 6,
+    },
+    heroTopRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    heroPctPill: {
+      backgroundColor: "rgba(255,255,255,0.12)",
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    heroPctText: {
+      color: "#ffffff",
+      fontWeight: "800",
+      fontSize: 13,
+      fontVariant: ["tabular-nums"],
     },
     kicker: {
       fontWeight: "800",
-      fontSize: 12,
+      fontSize: 11,
+      letterSpacing: 0.9,
       color: accent,
     },
     heroTitle: {
       color: c.onAccent,
-      fontSize: 26,
+      fontSize: 25,
       fontWeight: "800",
-      marginVertical: 8,
+      letterSpacing: -0.4,
+      marginTop: 10,
+      marginBottom: 12,
+    },
+    heroChips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    heroChip: {
+      backgroundColor: "rgba(255,255,255,0.09)",
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 12,
+    },
+    heroChipText: {
+      color: "#e7e5e4",
+      fontSize: 12,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+    },
+    heroActionPill: {
+      alignSelf: "flex-start",
+      marginTop: 14,
+      backgroundColor: "rgba(255,255,255,0.14)",
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+    },
+    heroActionText: {
+      color: "#ffffff",
+      fontWeight: "700",
+      fontSize: 13,
     },
     progress: {
       height: 10,
       backgroundColor: c.track,
-      borderRadius: 8,
+      borderRadius: 999,
       marginTop: 14,
       overflow: "hidden",
     },
     progressFill: {
       height: "100%",
       backgroundColor: accent,
+      borderRadius: 999,
     },
     card: {
       backgroundColor: c.card,
-      borderRadius: 18,
+      borderRadius: 22,
       padding: 16,
       marginBottom: 14,
       borderWidth: 1,
       borderColor: c.border,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.04,
+      shadowRadius: 12,
+      elevation: 2,
     },
     cardTitle: {
       fontWeight: "800",
       fontSize: 15,
+      letterSpacing: -0.2,
       marginBottom: 12,
       color: c.text,
     },
@@ -1442,14 +1672,32 @@ export function makeStyles(c: AppColors, accent: string) {
       borderColor: c.border,
       backgroundColor: c.input,
       color: c.text,
-      borderRadius: 12,
-      padding: 12,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       marginBottom: 10,
       fontSize: 16,
     },
+    presetRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 10,
+    },
+    presetChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+    },
+    presetChipText: {
+      fontSize: 12,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+    },
     button: {
-      padding: 13,
-      borderRadius: 12,
+      paddingVertical: 14,
+      paddingHorizontal: 16,
+      borderRadius: 14,
       alignItems: "center",
       marginTop: 4,
       backgroundColor: accent,
@@ -1457,24 +1705,36 @@ export function makeStyles(c: AppColors, accent: string) {
     buttonText: {
       color: c.onAccent,
       fontWeight: "800",
+      fontSize: 15,
     },
     row: {
       flexDirection: "row",
+      justifyContent: "space-between",
       gap: 8,
     },
     energy: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
+      flex: 1,
+      height: 44,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,
       alignItems: "center",
       justifyContent: "center",
     },
+    energyScaleLabels: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginTop: 6,
+    },
+    microLabel: {
+      color: c.muted,
+      fontSize: 11,
+      fontWeight: "600",
+    },
     small: {
       color: c.muted,
       fontSize: 13,
-      marginTop: 4,
+      marginTop: 6,
     },
     text: {
       fontSize: 15,
@@ -1485,14 +1745,14 @@ export function makeStyles(c: AppColors, accent: string) {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      paddingVertical: 12,
+      paddingVertical: 13,
       borderTopWidth: 1,
       borderTopColor: c.border,
     },
     checkbox: {
       width: 26,
       height: 26,
-      borderRadius: 8,
+      borderRadius: 9,
       borderWidth: 1.5,
       borderColor: c.muted,
       alignItems: "center",
@@ -1507,9 +1767,27 @@ export function makeStyles(c: AppColors, accent: string) {
       textDecorationLine: "line-through",
       color: c.muted,
     },
+    taskMetaRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+      marginTop: 6,
+    },
+    metaPill: {
+      backgroundColor: c.input,
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    metaPillText: {
+      color: c.muted,
+      fontSize: 12,
+      fontWeight: "600",
+      fontVariant: ["tabular-nums"],
+    },
     answer: {
-      padding: 13,
-      borderRadius: 12,
+      padding: 14,
+      borderRadius: 14,
       marginTop: 10,
       backgroundColor: c.soft,
     },
@@ -1517,37 +1795,46 @@ export function makeStyles(c: AppColors, accent: string) {
       fontSize: 56,
       fontWeight: "900",
       color: accent,
+      fontVariant: ["tabular-nums"],
     },
     nav: {
       position: "absolute",
-      left: 10,
-      right: 10,
-      bottom: 10,
-      borderRadius: 18,
+      left: 14,
+      right: 14,
+      bottom: 14,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.card,
       flexDirection: "row",
       padding: 6,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.1,
+      shadowRadius: 18,
+      elevation: 8,
     },
     navItem: {
       flex: 1,
-      padding: 11,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
       alignItems: "center",
-      borderRadius: 13,
+      justifyContent: "center",
+      borderRadius: 16,
     },
     navText: {
-      fontSize: 12,
+      fontSize: 11,
+      fontWeight: "600",
       color: c.muted,
     },
     navTextOn: {
-      fontSize: 12,
+      fontSize: 11,
       color: c.onAccent,
       fontWeight: "800",
     },
     flashcard: {
       borderWidth: 1,
-      borderRadius: 14,
+      borderRadius: 16,
       padding: 14,
       marginBottom: 10,
     },
@@ -1585,13 +1872,14 @@ export function makeStyles(c: AppColors, accent: string) {
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.card,
-      borderRadius: 16,
+      borderRadius: 20,
       padding: 16,
     },
     statValue: {
       fontSize: 28,
       fontWeight: "900",
       color: accent,
+      fontVariant: ["tabular-nums"],
     },
   });
 }
