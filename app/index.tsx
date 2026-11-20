@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Animated,
+  Easing,
   Modal,
   PanResponder,
   Pressable,
@@ -73,6 +75,7 @@ type AppColors = Palette & {
 
 const KEY = "ironwill_state_v2";
 const SETTINGS_KEY = "ironwill_settings_v2";
+const ONBOARDING_KEY = "ironwill_onboarding_done_v1";
 const today = () => new Date().toISOString().slice(0, 10);
 
 const addDays = (days: number) => {
@@ -182,6 +185,15 @@ const CHALLENGE_DAYS: Record<Lang, string[]> = {
 
 const UI_COPY: Record<Lang, Record<string, string>> = {
   hy: {
+    todayPlanTitle: "Այսօրվա պլան և առաջադրանքներ",
+    stepBadge: "Քայլ",
+    nextStep: "Շարունակել",
+    backStep: "Հետ",
+    startJourney: "Ստեղծել AI պլանը և սկսել",
+    onboardingGoalTitle: "Քո գլխավոր նպատակը և ժամկետը",
+    onboardingGoalSub: "Գրիր ինչի ես ուզում հասնել, և AI-ն կկազմի այսօրվա քայլերի պլանը։",
+    changeGoalInSettings: "Նպատակը և ժամկետը կարող ես փոխել Կարգավորումներում (⚙️)։",
+    updateGoalBtn: "Պահպանել նպատակը և թարմացնել AI պլանը",
     challengeTitle: "30-օրյա IronWill մարտահրավեր",
     challengeJoin: "Միանալ 30-օրյա մարտահրավերին",
     challengeDesc: "Ամեն օր 1 հստակ քայլ՝ երկաթյա կարգապահություն կառուցելու համար։",
@@ -199,6 +211,15 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     focusedMin: "Ֆոկուս րոպե",
   },
   ru: {
+    todayPlanTitle: "План и задачи на сегодня",
+    stepBadge: "Шаг",
+    nextStep: "Далее",
+    backStep: "Назад",
+    startJourney: "Создать AI-план и начать",
+    onboardingGoalTitle: "Твоя главная цель и дедлайн",
+    onboardingGoalSub: "Укажи цель и срок — AI сразу составит пошаговый план на сегодня.",
+    changeGoalInSettings: "Сменить цель и дедлайн можно в Настройках (⚙️).",
+    updateGoalBtn: "Обновить цель и пересоздать AI-план",
     challengeTitle: "30-дневный IronWill челлендж",
     challengeJoin: "Присоединиться к 30-дневному челленджу",
     challengeDesc: "Каждый день 1 главное действие для железной дисциплины.",
@@ -216,6 +237,15 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     focusedMin: "Минут фокуса",
   },
   en: {
+    todayPlanTitle: "Today's AI Plan & Tasks",
+    stepBadge: "Step",
+    nextStep: "Continue",
+    backStep: "Back",
+    startJourney: "Generate AI Plan & Start",
+    onboardingGoalTitle: "Your Main Goal & Deadline",
+    onboardingGoalSub: "Set your goal and deadline — AI will build your action plan for today.",
+    changeGoalInSettings: "You can change your goal and deadline anytime in Settings (⚙️).",
+    updateGoalBtn: "Save Goal & Regenerate AI Plan",
     challengeTitle: "30-Day IronWill Challenge",
     challengeJoin: "Join 30-Day Challenge",
     challengeDesc: "One core daily mission to build unbreakable discipline.",
@@ -374,15 +404,50 @@ async function saveSettings(s: Settings) {
   await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
 }
 
+function FadeSlideIn({
+  delay = 0,
+  children,
+}: {
+  delay?: number;
+  children: React.ReactNode;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(18)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(translateY, {
+        toValue: 0,
+        delay,
+        damping: 18,
+        stiffness: 140,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [delay, opacity, translateY]);
+
+  return (
+    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+      {children}
+    </Animated.View>
+  );
+}
+
 export default function Home() {
   const systemScheme = useColorScheme();
 
   const [s, setS] = useState<State>(initial);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [loaded, setLoaded] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
 
-  const [goal, setGoal] = useState("");
-  const [due, setDue] = useState("");
   const [energy, setEnergy] = useState(3);
   const [loading, setLoading] = useState(false);
 
@@ -395,16 +460,23 @@ export default function Home() {
   const [tab, setTab] = useState<"today" | "coach" | "study" | "stats">("today");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const progressAnim = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
     (async () => {
       try {
-        const [st, se] = await Promise.all([loadState(), loadSettings()]);
+        const [st, se, onboardFlag] = await Promise.all([
+          loadState(),
+          loadSettings(),
+          AsyncStorage.getItem(ONBOARDING_KEY),
+        ]);
 
         setS(st);
-        setGoal(st.goal);
-        setDue(st.due);
         setEnergy(st.energy ?? 3);
         setSettings(se);
+
+        const needsOnboarding = onboardFlag !== "1" || !st.goal.trim();
+        setOnboardingOpen(needsOnboarding);
         setLoaded(true);
 
         if (se.notifications) {
@@ -436,7 +508,10 @@ export default function Home() {
       Alert.alert("IronWill", copy.focusComplete);
       return;
     }
-    const id = setTimeout(() => setFocusLeft((v) => (v !== null ? v - 1 : null)), 1000);
+    const id = setTimeout(
+      () => setFocusLeft((v) => (v !== null ? v - 1 : null)),
+      1000
+    );
     return () => clearTimeout(id);
   }, [focusLeft]);
 
@@ -474,6 +549,20 @@ export default function Home() {
     ? Math.round((completed / todays.length) * 100)
     : 0;
 
+  useEffect(() => {
+    Animated.timing(progressAnim, {
+      toValue: pct,
+      duration: 450,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [pct, progressAnim]);
+
+  const animatedProgressWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ["0%", "100%"],
+  });
+
   const updateSettings = async (next: Settings) => {
     setSettings(next);
     await saveSettings(next);
@@ -496,6 +585,53 @@ export default function Home() {
       streak: nextStreak,
       lastStreakDate: nextLastDate,
     };
+  }
+
+  async function generatePlanForGoal(
+    targetGoal: string,
+    targetDue: string,
+    targetLang: Lang
+  ): Promise<boolean> {
+    if (!targetGoal.trim() || !targetDue.trim()) {
+      Alert.alert("IronWill", tr(targetLang, "goalDeadline"));
+      return false;
+    }
+    setLoading(true);
+    try {
+      const result = await ai("plan", {
+        goal: targetGoal.trim(),
+        due: targetDue.trim(),
+        level: s.level ?? 1,
+        difficulty: s.difficulty,
+        energy,
+        language: targetLang,
+        history: s.tasks
+          .slice(-10)
+          .map((t) => ({ title: t.title, done: t.done })),
+      });
+      const tasks: Task[] = (result.tasks || []).map((x: any, i: number) => ({
+        id: `${Date.now()}-${i}`,
+        title: x.title,
+        time: x.time || "18:00",
+        min: Math.max(5, Math.min(60, Number(x.min) || 25)),
+        done: false,
+        date: today(),
+        quiz: x.quiz,
+      }));
+      await update({
+        ...s,
+        goal: targetGoal.trim(),
+        due: targetDue.trim(),
+        energy,
+        tasks: [...s.tasks.filter((t) => t.date !== today()), ...tasks],
+      });
+      return true;
+    } catch (e: any) {
+      Alert.alert("AI", e?.message || tr(targetLang, "planError"));
+      return false;
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function runRecovery() {
@@ -530,44 +666,6 @@ export default function Home() {
       });
     } catch (e: any) {
       Alert.alert("AI", e?.message || tr(lang, "aiError"));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function createPlan() {
-    if (!goal.trim() || !due) {
-      return Alert.alert("IronWill", tr(lang, "goalDeadline"));
-    }
-    setLoading(true);
-    try {
-      const result = await ai("plan", {
-        goal,
-        due,
-        level: s.level ?? 1,
-        difficulty: s.difficulty,
-        energy,
-        language: lang,
-        history: s.tasks.slice(-10).map((t) => ({ title: t.title, done: t.done })),
-      });
-      const tasks: Task[] = (result.tasks || []).map((x: any, i: number) => ({
-        id: `${Date.now()}-${i}`,
-        title: x.title,
-        time: x.time || "18:00",
-        min: Math.max(5, Math.min(60, Number(x.min) || 25)),
-        done: false,
-        date: today(),
-        quiz: x.quiz,
-      }));
-      await update({
-        ...s,
-        goal,
-        due,
-        energy,
-        tasks: [...s.tasks.filter((t) => t.date !== today()), ...tasks],
-      });
-    } catch (e: any) {
-      Alert.alert("AI", e?.message || tr(lang, "planError"));
     } finally {
       setLoading(false);
     }
@@ -664,415 +762,344 @@ export default function Home() {
       >
         {tab === "today" && (
           <>
-            <View
-              style={[
-                styles.hero,
-                {
-                  backgroundColor: colors.hero,
-                  borderColor: colors.glassBorder,
-                },
-              ]}
-            >
-              <View style={styles.heroTopRow}>
-                <Text style={[styles.kicker, { color: accent }]}>
-                  {tr(lang, "goalAssistant").toUpperCase()}
+            {/* 1. Hero с целью и прогрессом */}
+            <FadeSlideIn delay={0}>
+              <View
+                style={[
+                  styles.hero,
+                  {
+                    backgroundColor: colors.hero,
+                    borderColor: colors.glassBorder,
+                  },
+                ]}
+              >
+                <View style={styles.heroTopRow}>
+                  <Text style={[styles.kicker, { color: accent }]}>
+                    {tr(lang, "goalAssistant").toUpperCase()}
+                  </Text>
+                  <View style={styles.heroPctPill}>
+                    <Text style={styles.heroPctText}>{pct}%</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.heroTitle} numberOfLines={2}>
+                  {s.goal || tr(lang, "goalAssistant")}
                 </Text>
-                <View style={styles.heroPctPill}>
-                  <Text style={styles.heroPctText}>{pct}%</Text>
-                </View>
-              </View>
 
-              <Text style={styles.heroTitle} numberOfLines={2}>
-                {s.goal || tr(lang, "goalAssistant")}
-              </Text>
+                {!!s.due && (
+                  <Text style={styles.heroDueText}>🗓 {s.due}</Text>
+                )}
 
-              <View style={styles.heroChips}>
-                <View style={styles.heroChip}>
-                  <Text style={styles.heroChipText}>⚡ {energy}/5</Text>
-                </View>
-                <View style={styles.heroChip}>
-                  <Text style={styles.heroChipText}>
-                    🔥 {tr(lang, "streak")}: {s.streak}
-                  </Text>
-                </View>
-                <View style={styles.heroChip}>
-                  <Text style={styles.heroChipText}>
-                    🏆 Lvl {s.level ?? 1}/10
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.progress}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${pct}%`, backgroundColor: accent },
-                  ]}
-                />
-              </View>
-
-              {hasUnfinished && (
-                <Pressable
-                  onPress={runRecovery}
-                  disabled={loading}
-                  style={styles.heroActionPill}
-                >
-                  <Text style={styles.heroActionText}>
-                    🛟 {tr(lang, "recover")}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-
-            {/* 30-Day IronWill Challenge */}
-            <Card title={copy.challengeTitle} styles={styles}>
-              {!s.challenge.joined ? (
-                <>
-                  <Text style={styles.text}>{copy.challengeDesc}</Text>
-                  <View style={{ height: 10 }} />
-                  <Button
-                    title={copy.challengeJoin}
-                    onPress={() =>
-                      update({
-                        ...s,
-                        challenge: { joined: true, day: 1 },
-                      })
-                    }
-                    styles={styles}
-                    accent={accent}
-                  />
-                </>
-              ) : (
-                <>
-                  <View style={styles.challengeHeadRow}>
-                    <View
-                      style={[
-                        styles.metaPill,
-                        { backgroundColor: colors.soft },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.metaPillText,
-                          { color: accent, fontWeight: "800" },
-                        ]}
-                      >
-                        {copy.dayLabel} {s.challenge.day}/30
-                      </Text>
-                    </View>
-                    <Text style={styles.microLabel}>
-                      {Math.round(((s.challenge.day - 1) / 30) * 100)}%
+                <View style={styles.heroChips}>
+                  <View style={styles.heroChip}>
+                    <Text style={styles.heroChipText}>⚡ {energy}/5</Text>
+                  </View>
+                  <View style={styles.heroChip}>
+                    <Text style={styles.heroChipText}>
+                      🔥 {tr(lang, "streak")}: {s.streak}
                     </Text>
                   </View>
-                  <Text style={[styles.taskTitle, { marginTop: 8, marginBottom: 10 }]}>
-                    {challengeList[challengeIndex]}
-                  </Text>
-                  <Button
-                    title={
-                      challengeDoneToday
-                        ? copy.challengeDoneToday
-                        : copy.completeChallenge
-                    }
-                    disabled={challengeDoneToday}
-                    onPress={completeChallengeDay}
-                    styles={styles}
-                    accent={accent}
+                  <View style={styles.heroChip}>
+                    <Text style={styles.heroChipText}>
+                      🏆 Lvl {s.level ?? 1}/10
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.progress}>
+                  <Animated.View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: animatedProgressWidth,
+                        backgroundColor: accent,
+                      },
+                    ]}
                   />
-                </>
-              )}
-            </Card>
+                </View>
 
-            {/* Dopamine-Free Focus Mode */}
-            <Card title={copy.focusTitle} styles={styles}>
-              <Text style={styles.text}>{copy.focusDesc}</Text>
-              <View style={[styles.presetRow, { marginTop: 10 }]}>
-                {([25, 50] as const).map((m) => {
-                  const selected = focusDur === m;
-                  return (
-                    <Pressable
-                      key={m}
-                      disabled={focusLeft !== null}
-                      onPress={() => setFocusDur(m)}
-                      style={[
-                        styles.presetChip,
-                        {
-                          borderColor: selected ? accent : colors.border,
-                          backgroundColor: selected ? colors.soft : colors.input,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetChipText,
-                          { color: selected ? accent : colors.muted },
-                        ]}
-                      >
-                        {m} {tr(lang, "minutes")}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {focusLeft !== null && (
-                <Text
-                  style={[
-                    styles.big,
-                    { fontSize: 40, textAlign: "center", marginVertical: 8 },
-                  ]}
-                >
-                  {String(Math.floor(focusLeft / 60)).padStart(2, "0")}:
-                  {String(focusLeft % 60).padStart(2, "0")}
-                </Text>
-              )}
-
-              <Button
-                title={
-                  focusLeft !== null
-                    ? copy.focusStop
-                    : `${copy.focusStart} (${focusDur}m)`
-                }
-                onPress={() =>
-                  setFocusLeft(focusLeft !== null ? null : focusDur * 60)
-                }
-                styles={styles}
-                accent={accent}
-              />
-            </Card>
-
-            <Card title={tr(lang, "energy")} styles={styles}>
-              <View style={styles.row}>
-                {[1, 2, 3, 4, 5].map((n) => {
-                  const active = n === energy;
-                  return (
-                    <Pressable
-                      key={n}
-                      onPress={async () => {
-                        setEnergy(n);
-                        await update({ ...s, energy: n });
-                      }}
-                      style={[
-                        styles.energy,
-                        active && {
-                          backgroundColor: accent,
-                          borderColor: accent,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: active ? "#ffffff" : colors.text,
-                          fontWeight: active ? "800" : "600",
-                          fontVariant: ["tabular-nums"],
-                        }}
-                      >
-                        {n}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={styles.energyScaleLabels}>
-                <Text style={styles.microLabel}>1 • Low</Text>
-                <Text style={styles.microLabel}>5 • Peak</Text>
-              </View>
-              <Text style={styles.small}>{tr(lang, "energyHint")}</Text>
-            </Card>
-
-            <Card title={tr(lang, "goalDeadline")} styles={styles}>
-              <TextInput
-                value={goal}
-                onChangeText={setGoal}
-                placeholder={tr(lang, "goalPlaceholder")}
-                placeholderTextColor={colors.muted}
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                    backgroundColor: colors.input,
-                  },
-                ]}
-              />
-
-              <View style={styles.presetRow}>
-                {[
-                  { label: "+0d", date: addDays(0) },
-                  { label: "+3d", date: addDays(3) },
-                  { label: "+7d", date: addDays(7) },
-                  { label: "+30d", date: addDays(30) },
-                ].map((p) => {
-                  const selected = due === p.date;
-                  return (
-                    <Pressable
-                      key={p.label}
-                      onPress={() => setDue(p.date)}
-                      style={[
-                        styles.presetChip,
-                        {
-                          borderColor: selected ? accent : colors.border,
-                          backgroundColor: selected ? colors.soft : colors.input,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetChipText,
-                          { color: selected ? accent : colors.muted },
-                        ]}
-                      >
-                        {p.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <TextInput
-                value={due}
-                onChangeText={setDue}
-                placeholder={tr(lang, "duePlaceholder")}
-                placeholderTextColor={colors.muted}
-                style={[
-                  styles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                    backgroundColor: colors.input,
-                  },
-                ]}
-              />
-
-              <Button
-                title={loading ? tr(lang, "aiThinking") : tr(lang, "createPlan")}
-                onPress={createPlan}
-                disabled={loading}
-                styles={styles}
-                accent={accent}
-              />
-            </Card>
-
-            <Card
-              title={`${tr(lang, "tasks")} • ${completed}/${todays.length}`}
-              styles={styles}
-            >
-              {todays.length === 0 ? (
-                <Text style={styles.muted}>{tr(lang, "noTasks")}</Text>
-              ) : (
-                todays.map((t) => (
+                {hasUnfinished && (
                   <Pressable
-                    key={t.id}
-                    onPress={() => toggleTask(t)}
-                    style={[styles.task, t.done && { opacity: 0.65 }]}
+                    onPress={runRecovery}
+                    disabled={loading}
+                    style={styles.heroActionPill}
                   >
-                    <View
+                    <Text style={styles.heroActionText}>
+                      🛟 {tr(lang, "recover")}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            </FadeSlideIn>
+
+            {/* 2. Сначала AI-план и выданные цели/задачи на сегодня */}
+            <FadeSlideIn delay={70}>
+              <Card
+                title={`${copy.todayPlanTitle} • ${completed}/${todays.length}`}
+                styles={styles}
+              >
+                {todays.length === 0 ? (
+                  <Text style={styles.muted}>{tr(lang, "noTasks")}</Text>
+                ) : (
+                  todays.map((t) => (
+                    <TaskRow
+                      key={t.id}
+                      task={t}
+                      accent={accent}
+                      colors={colors}
+                      styles={styles}
+                      lang={lang}
+                      onToggle={() => toggleTask(t)}
+                    />
+                  ))
+                )}
+                <Text style={[styles.microLabel, { marginTop: 10 }]}>
+                  {copy.changeGoalInSettings}
+                </Text>
+              </Card>
+            </FadeSlideIn>
+
+            {/* 3. Затем остальные функции */}
+            <FadeSlideIn delay={140}>
+              <Card title={tr(lang, "energy")} styles={styles}>
+                <View style={styles.row}>
+                  {[1, 2, 3, 4, 5].map((n) => {
+                    const active = n === energy;
+                    return (
+                      <Pressable
+                        key={n}
+                        onPress={async () => {
+                          setEnergy(n);
+                          await update({ ...s, energy: n });
+                        }}
+                        style={[
+                          styles.energy,
+                          active && {
+                            backgroundColor: accent,
+                            borderColor: accent,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: active ? "#ffffff" : colors.text,
+                            fontWeight: active ? "800" : "600",
+                            fontVariant: ["tabular-nums"],
+                          }}
+                        >
+                          {n}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.energyScaleLabels}>
+                  <Text style={styles.microLabel}>1 • Low</Text>
+                  <Text style={styles.microLabel}>5 • Peak</Text>
+                </View>
+                <Text style={styles.small}>{tr(lang, "energyHint")}</Text>
+              </Card>
+            </FadeSlideIn>
+
+            <FadeSlideIn delay={200}>
+              <Card title={copy.challengeTitle} styles={styles}>
+                {!s.challenge.joined ? (
+                  <>
+                    <Text style={styles.text}>{copy.challengeDesc}</Text>
+                    <View style={{ height: 10 }} />
+                    <Button
+                      title={copy.challengeJoin}
+                      onPress={() =>
+                        update({
+                          ...s,
+                          challenge: { joined: true, day: 1 },
+                        })
+                      }
+                      styles={styles}
+                      accent={accent}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.challengeHeadRow}>
+                      <View
+                        style={[
+                          styles.metaPill,
+                          { backgroundColor: colors.soft },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.metaPillText,
+                            { color: accent, fontWeight: "800" },
+                          ]}
+                        >
+                          {copy.dayLabel} {s.challenge.day}/30
+                        </Text>
+                      </View>
+                      <Text style={styles.microLabel}>
+                        {Math.round(((s.challenge.day - 1) / 30) * 100)}%
+                      </Text>
+                    </View>
+                    <Text
                       style={[
-                        styles.checkbox,
-                        t.done && {
-                          backgroundColor: accent,
-                          borderColor: accent,
-                        },
+                        styles.taskTitle,
+                        { marginTop: 8, marginBottom: 10 },
                       ]}
                     >
-                      <Text style={{ color: "#fff", fontWeight: "800" }}>
-                        {t.done ? "✓" : ""}
-                      </Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.taskTitle, t.done && styles.done]}>
-                        {t.title}
-                      </Text>
-                      <View style={styles.taskMetaRow}>
-                        <View style={styles.metaPill}>
-                          <Text style={styles.metaPillText}>🕒 {t.time}</Text>
-                        </View>
-                        <View style={styles.metaPill}>
-                          <Text style={styles.metaPillText}>
-                            {t.min} {tr(lang, "minutes")}
-                          </Text>
-                        </View>
-                        {t.quiz && t.quiz.length > 0 && (
-                          <View
-                            style={[
-                              styles.metaPill,
-                              { backgroundColor: colors.soft },
-                            ]}
-                          >
-                            <Text
-                              style={[styles.metaPillText, { color: accent }]}
-                            >
-                              Quiz ({t.quiz.length})
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    </View>
-                  </Pressable>
-                ))
-              )}
-            </Card>
+                      {challengeList[challengeIndex]}
+                    </Text>
+                    <Button
+                      title={
+                        challengeDoneToday
+                          ? copy.challengeDoneToday
+                          : copy.completeChallenge
+                      }
+                      disabled={challengeDoneToday}
+                      onPress={completeChallengeDay}
+                      styles={styles}
+                      accent={accent}
+                    />
+                  </>
+                )}
+              </Card>
+            </FadeSlideIn>
 
-            <Card title={tr(lang, "recoveryTitle")} styles={styles}>
-              <Text style={styles.text}>{tr(lang, "recoveryText")}</Text>
-              <Button
-                title={tr(lang, "recover")}
-                styles={styles}
-                accent={accent}
-                disabled={loading}
-                onPress={runRecovery}
-              />
-            </Card>
+            <FadeSlideIn delay={260}>
+              <Card title={copy.focusTitle} styles={styles}>
+                <Text style={styles.text}>{copy.focusDesc}</Text>
+                <View style={[styles.presetRow, { marginTop: 10 }]}>
+                  {([25, 50] as const).map((m) => {
+                    const selected = focusDur === m;
+                    return (
+                      <Pressable
+                        key={m}
+                        disabled={focusLeft !== null}
+                        onPress={() => setFocusDur(m)}
+                        style={[
+                          styles.presetChip,
+                          {
+                            borderColor: selected ? accent : colors.border,
+                            backgroundColor: selected
+                              ? colors.soft
+                              : colors.input,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.presetChipText,
+                            { color: selected ? accent : colors.muted },
+                          ]}
+                        >
+                          {m} {tr(lang, "minutes")}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {focusLeft !== null && (
+                  <Text
+                    style={[
+                      styles.big,
+                      { fontSize: 40, textAlign: "center", marginVertical: 8 },
+                    ]}
+                  >
+                    {String(Math.floor(focusLeft / 60)).padStart(2, "0")}:
+                    {String(focusLeft % 60).padStart(2, "0")}
+                  </Text>
+                )}
+
+                <Button
+                  title={
+                    focusLeft !== null
+                      ? copy.focusStop
+                      : `${copy.focusStart} (${focusDur}m)`
+                  }
+                  onPress={() =>
+                    setFocusLeft(focusLeft !== null ? null : focusDur * 60)
+                  }
+                  styles={styles}
+                  accent={accent}
+                />
+              </Card>
+            </FadeSlideIn>
+
+            <FadeSlideIn delay={320}>
+              <Card title={tr(lang, "recoveryTitle")} styles={styles}>
+                <Text style={styles.text}>{tr(lang, "recoveryText")}</Text>
+                <Button
+                  title={tr(lang, "recover")}
+                  styles={styles}
+                  accent={accent}
+                  disabled={loading}
+                  onPress={runRecovery}
+                />
+              </Card>
+            </FadeSlideIn>
           </>
         )}
 
         {tab === "coach" && (
-          <Card title="AI Coach" styles={styles}>
-            <Text style={styles.text}>{tr(lang, "coachIntro")}</Text>
-            {coach ? (
-              <View style={[styles.answer, { backgroundColor: colors.soft }]}>
-                <Text style={styles.text}>{coach}</Text>
-              </View>
-            ) : null}
-            <TextInput
-              value={coachInput}
-              onChangeText={setCoachInput}
-              multiline
-              placeholder={tr(lang, "coachPlaceholder")}
-              placeholderTextColor={colors.muted}
-              style={[
-                styles.input,
-                {
-                  height: 110,
-                  textAlignVertical: "top",
-                  color: colors.text,
-                  borderColor: colors.border,
-                  backgroundColor: colors.input,
-                },
-              ]}
-            />
-            <Button
-              title={loading ? "…" : tr(lang, "ask")}
-              onPress={coachAsk}
-              disabled={loading}
-              styles={styles}
-              accent={accent}
-            />
-          </Card>
+          <FadeSlideIn>
+            <Card title="AI Coach" styles={styles}>
+              <Text style={styles.text}>{tr(lang, "coachIntro")}</Text>
+              {coach ? (
+                <View style={[styles.answer, { backgroundColor: colors.soft }]}>
+                  <Text style={styles.text}>{coach}</Text>
+                </View>
+              ) : null}
+              <TextInput
+                value={coachInput}
+                onChangeText={setCoachInput}
+                multiline
+                placeholder={tr(lang, "coachPlaceholder")}
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.input,
+                  {
+                    height: 110,
+                    textAlignVertical: "top",
+                    color: colors.text,
+                    borderColor: colors.border,
+                    backgroundColor: colors.input,
+                  },
+                ]}
+              />
+              <Button
+                title={loading ? "…" : tr(lang, "ask")}
+                onPress={coachAsk}
+                disabled={loading}
+                styles={styles}
+                accent={accent}
+              />
+            </Card>
+          </FadeSlideIn>
         )}
 
         {tab === "study" && (
-          <Study lang={lang} styles={styles} colors={colors} accent={accent} />
+          <FadeSlideIn>
+            <Study
+              lang={lang}
+              styles={styles}
+              colors={colors}
+              accent={accent}
+            />
+          </FadeSlideIn>
         )}
 
         {tab === "stats" && (
-          <Stats
-            s={s}
-            pct={pct}
-            lang={lang}
-            styles={styles}
-            colors={colors}
-            accent={accent}
-          />
+          <FadeSlideIn>
+            <Stats
+              s={s}
+              pct={pct}
+              lang={lang}
+              styles={styles}
+              colors={colors}
+              accent={accent}
+            />
+          </FadeSlideIn>
         )}
       </ScrollView>
 
@@ -1121,15 +1148,36 @@ export default function Home() {
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         update={updateSettings}
+        currentGoal={s.goal}
+        currentDue={s.due}
+        onUpdateGoal={(newGoal, newDue) =>
+          generatePlanForGoal(newGoal, newDue, settings.language)
+        }
+        generatingPlan={loading}
         lang={lang}
         colors={colors}
         accent={accent}
       />
 
-      <LanguageGate
+      <OnboardingGate
+        visible={onboardingOpen}
         settings={settings}
-        update={updateSettings}
-        lang={lang}
+        updateSettings={updateSettings}
+        initialGoal={s.goal}
+        initialDue={s.due}
+        loading={loading}
+        onFinish={async (chosenGoal, chosenDue, chosenLang) => {
+          const ok = await generatePlanForGoal(
+            chosenGoal,
+            chosenDue,
+            chosenLang
+          );
+          if (ok) {
+            await AsyncStorage.setItem(ONBOARDING_KEY, "1");
+            await AsyncStorage.setItem("ironwill_language_selected", "1");
+            setOnboardingOpen(false);
+          }
+        }}
         colors={colors}
         accent={accent}
       />
@@ -1137,68 +1185,379 @@ export default function Home() {
   );
 }
 
-function LanguageGate({
-  settings,
-  update,
+function TaskRow({
+  task,
+  accent,
+  colors,
+  styles,
   lang,
+  onToggle,
+}: {
+  task: Task;
+  accent: string;
+  colors: AppColors;
+  styles: ReturnType<typeof makeStyles>;
+  lang: Lang;
+  onToggle: () => void;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const handlePress = () => {
+    Animated.sequence([
+      Animated.timing(scale, {
+        toValue: 0.96,
+        duration: 90,
+        useNativeDriver: true,
+      }),
+      Animated.spring(scale, {
+        toValue: 1,
+        damping: 12,
+        stiffness: 200,
+        useNativeDriver: true,
+      }),
+    ]).start();
+    onToggle();
+  };
+
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Pressable
+        onPress={handlePress}
+        style={[styles.task, task.done && { opacity: 0.65 }]}
+      >
+        <View
+          style={[
+            styles.checkbox,
+            task.done && {
+              backgroundColor: accent,
+              borderColor: accent,
+            },
+          ]}
+        >
+          <Text style={{ color: "#fff", fontWeight: "800" }}>
+            {task.done ? "✓" : ""}
+          </Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.taskTitle, task.done && styles.done]}>
+            {task.title}
+          </Text>
+          <View style={styles.taskMetaRow}>
+            <View style={styles.metaPill}>
+              <Text style={styles.metaPillText}>🕒 {task.time}</Text>
+            </View>
+            <View style={styles.metaPill}>
+              <Text style={styles.metaPillText}>
+                {task.min} {tr(lang, "minutes")}
+              </Text>
+            </View>
+            {task.quiz && task.quiz.length > 0 && (
+              <View
+                style={[styles.metaPill, { backgroundColor: colors.soft }]}
+              >
+                <Text style={[styles.metaPillText, { color: accent }]}>
+                  Quiz ({task.quiz.length})
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function OnboardingGate({
+  visible,
+  settings,
+  updateSettings,
+  initialGoal,
+  initialDue,
+  loading,
+  onFinish,
   colors,
   accent,
 }: {
+  visible: boolean;
   settings: Settings;
-  update: (s: Settings) => Promise<void>;
-  lang: Lang;
+  updateSettings: (s: Settings) => Promise<void>;
+  initialGoal: string;
+  initialDue: string;
+  loading: boolean;
+  onFinish: (goal: string, due: string, lang: Lang) => Promise<void>;
   colors: AppColors;
   accent: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [goalText, setGoalText] = useState(initialGoal);
+  const [dueText, setDueText] = useState(initialDue || addDays(7));
+
+  const cardOpacity = useRef(new Animated.Value(0)).current;
+  const cardScale = useRef(new Animated.Value(0.92)).current;
+  const slideX = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    AsyncStorage.getItem("ironwill_language_selected").then((v) =>
-      setOpen(v !== "1")
-    );
-  }, []);
+    if (!visible) return;
+    setStep(1);
+    setGoalText(initialGoal);
+    setDueText(initialDue || addDays(7));
+    cardOpacity.setValue(0);
+    cardScale.setValue(0.92);
+    Animated.parallel([
+      Animated.timing(cardOpacity, {
+        toValue: 1,
+        duration: 340,
+        useNativeDriver: true,
+      }),
+      Animated.spring(cardScale, {
+        toValue: 1,
+        damping: 16,
+        stiffness: 150,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [visible, initialGoal, initialDue, cardOpacity, cardScale]);
 
-  if (!open) return null;
+  const animateStepChange = (nextStep: 1 | 2) => {
+    const dir = nextStep === 2 ? -24 : 24;
+    Animated.timing(slideX, {
+      toValue: dir,
+      duration: 140,
+      useNativeDriver: true,
+    }).start(() => {
+      setStep(nextStep);
+      slideX.setValue(-dir);
+      Animated.spring(slideX, {
+        toValue: 0,
+        damping: 18,
+        stiffness: 170,
+        useNativeDriver: true,
+      }).start();
+    });
+  };
+
+  if (!visible) return null;
+
+  const lang = settings.language;
+  const copy = UI_COPY[lang] || UI_COPY.en;
 
   return (
     <Modal visible transparent animationType="fade">
       <View style={gateStyles.overlay}>
-        <View style={[gateStyles.box, { backgroundColor: colors.card }]}>
-          <Text style={[gateStyles.title, { color: colors.text }]}>
-            {tr(lang, "languageFirst")}
-          </Text>
-          <Text style={[gateStyles.text, { color: colors.muted }]}>
-            {tr(lang, "languageFirstText")}
-          </Text>
-          {LANGS.map((x) => (
-            <Pressable
-              key={x.code}
-              onPress={async () => {
-                const next = { ...settings, language: x.code };
-                await update(next);
-                await AsyncStorage.setItem("ironwill_language_selected", "1");
-                setOpen(false);
-              }}
-              style={[
-                gateStyles.lang,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: x.code === lang ? colors.soft : "transparent",
-                },
-              ]}
+        <Animated.View
+          style={[
+            gateStyles.box,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              borderWidth: 1,
+              opacity: cardOpacity,
+              transform: [{ scale: cardScale }],
+            },
+          ]}
+        >
+          <View style={gateStyles.stepHeader}>
+            <View
+              style={[gateStyles.stepPill, { backgroundColor: colors.soft }]}
             >
-              <Text style={{ fontSize: 18 }}>
-                {x.code === "ru" ? "🇷🇺" : x.code === "en" ? "🇬🇧" : "🇦🇲"}
+              <Text style={[gateStyles.stepPillText, { color: accent }]}>
+                {copy.stepBadge} {step}/2
               </Text>
-              <Text style={[gateStyles.langText, { color: colors.text }]}>
-                {x.native}
-              </Text>
-              {x.code === lang && (
-                <Text style={{ color: accent, fontWeight: "800" }}>✓</Text>
-              )}
-            </Pressable>
-          ))}
-        </View>
+            </View>
+            <View style={gateStyles.dotsRow}>
+              <View
+                style={[
+                  gateStyles.dot,
+                  { backgroundColor: accent, width: step === 1 ? 18 : 8 },
+                ]}
+              />
+              <View
+                style={[
+                  gateStyles.dot,
+                  {
+                    backgroundColor: step === 2 ? accent : colors.border,
+                    width: step === 2 ? 18 : 8,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          <Animated.View style={{ transform: [{ translateX: slideX }] }}>
+            {step === 1 ? (
+              <>
+                <Text style={[gateStyles.title, { color: colors.text }]}>
+                  {tr(lang, "languageFirst")}
+                </Text>
+                <Text style={[gateStyles.text, { color: colors.muted }]}>
+                  {tr(lang, "languageFirstText")}
+                </Text>
+
+                {LANGS.map((x) => {
+                  const selected = x.code === lang;
+                  return (
+                    <Pressable
+                      key={x.code}
+                      onPress={async () => {
+                        await updateSettings({ ...settings, language: x.code });
+                      }}
+                      style={[
+                        gateStyles.lang,
+                        {
+                          borderColor: selected ? accent : colors.border,
+                          backgroundColor: selected
+                            ? colors.soft
+                            : colors.input,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 20 }}>
+                        {x.code === "ru"
+                          ? "🇷🇺"
+                          : x.code === "en"
+                          ? "🇬🇧"
+                          : "🇦🇲"}
+                      </Text>
+                      <Text
+                        style={[gateStyles.langText, { color: colors.text }]}
+                      >
+                        {x.native}
+                      </Text>
+                      {selected && (
+                        <Text style={{ color: accent, fontWeight: "900" }}>
+                          ✓
+                        </Text>
+                      )}
+                    </Pressable>
+                  );
+                })}
+
+                <Pressable
+                  onPress={() => animateStepChange(2)}
+                  style={[gateStyles.primaryBtn, { backgroundColor: accent }]}
+                >
+                  <Text style={gateStyles.primaryBtnText}>
+                    {copy.nextStep} →
+                  </Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Text style={[gateStyles.title, { color: colors.text }]}>
+                  {copy.onboardingGoalTitle}
+                </Text>
+                <Text style={[gateStyles.text, { color: colors.muted }]}>
+                  {copy.onboardingGoalSub}
+                </Text>
+
+                <TextInput
+                  value={goalText}
+                  onChangeText={setGoalText}
+                  placeholder={tr(lang, "goalPlaceholder")}
+                  placeholderTextColor={colors.muted}
+                  style={[
+                    gateStyles.input,
+                    {
+                      color: colors.text,
+                      borderColor: colors.border,
+                      backgroundColor: colors.input,
+                    },
+                  ]}
+                />
+
+                <View style={gateStyles.presetRow}>
+                  {[
+                    { label: "+3d", date: addDays(3) },
+                    { label: "+7d", date: addDays(7) },
+                    { label: "+14d", date: addDays(14) },
+                    { label: "+30d", date: addDays(30) },
+                  ].map((p) => {
+                    const selected = dueText === p.date;
+                    return (
+                      <Pressable
+                        key={p.label}
+                        onPress={() => setDueText(p.date)}
+                        style={[
+                          gateStyles.presetChip,
+                          {
+                            borderColor: selected ? accent : colors.border,
+                            backgroundColor: selected
+                              ? colors.soft
+                              : colors.input,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "700",
+                            color: selected ? accent : colors.muted,
+                          }}
+                        >
+                          {p.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={dueText}
+                  onChangeText={setDueText}
+                  placeholder={tr(lang, "duePlaceholder")}
+                  placeholderTextColor={colors.muted}
+                  style={[
+                    gateStyles.input,
+                    {
+                      color: colors.text,
+                      borderColor: colors.border,
+                      backgroundColor: colors.input,
+                    },
+                  ]}
+                />
+
+                <View style={gateStyles.actionsRow}>
+                  <Pressable
+                    disabled={loading}
+                    onPress={() => animateStepChange(1)}
+                    style={[
+                      gateStyles.secondaryBtn,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: colors.input,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>
+                      ← {copy.backStep}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    disabled={loading || !goalText.trim() || !dueText.trim()}
+                    onPress={() => onFinish(goalText, dueText, lang)}
+                    style={[
+                      gateStyles.primaryBtn,
+                      {
+                        flex: 1,
+                        marginTop: 0,
+                        backgroundColor: accent,
+                        opacity:
+                          loading || !goalText.trim() || !dueText.trim()
+                            ? 0.5
+                            : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={gateStyles.primaryBtnText}>
+                      {loading ? tr(lang, "aiThinking") : copy.startJourney}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+          </Animated.View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -1209,6 +1568,10 @@ function SettingsModal({
   onClose,
   settings,
   update,
+  currentGoal,
+  currentDue,
+  onUpdateGoal,
+  generatingPlan,
   lang,
   colors,
   accent,
@@ -1217,15 +1580,25 @@ function SettingsModal({
   onClose: () => void;
   settings: Settings;
   update: (s: Settings) => Promise<void>;
+  currentGoal: string;
+  currentDue: string;
+  onUpdateGoal: (goal: string, due: string) => Promise<boolean>;
+  generatingPlan: boolean;
   lang: Lang;
   colors: AppColors;
   accent: string;
 }) {
   const [local, setLocal] = useState(settings);
+  const [goalDraft, setGoalDraft] = useState(currentGoal);
+  const [dueDraft, setDueDraft] = useState(currentDue);
 
   useEffect(() => {
     setLocal(settings);
-  }, [settings, open]);
+    setGoalDraft(currentGoal);
+    setDueDraft(currentDue);
+  }, [settings, currentGoal, currentDue, open]);
+
+  const copy = UI_COPY[lang] || UI_COPY.en;
 
   const save = async () => {
     await update(local);
@@ -1280,6 +1653,85 @@ function SettingsModal({
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+          {/* Раздел смены цели и дедлайна в настройках */}
+          <Section title={tr(lang, "goalDeadline")} colors={colors} />
+          <TextInput
+            value={goalDraft}
+            onChangeText={setGoalDraft}
+            placeholder={tr(lang, "goalPlaceholder")}
+            placeholderTextColor={colors.muted}
+            style={[
+              modalStyles.input,
+              {
+                color: colors.text,
+                borderColor: colors.border,
+                backgroundColor: colors.input || colors.card,
+                marginBottom: 8,
+              },
+            ]}
+          />
+          <View style={[modalStyles.wrap, { marginBottom: 8 }]}>
+            {[
+              { label: "+3d", date: addDays(3) },
+              { label: "+7d", date: addDays(7) },
+              { label: "+14d", date: addDays(14) },
+              { label: "+30d", date: addDays(30) },
+            ].map((p) => (
+              <Pressable
+                key={p.label}
+                onPress={() => setDueDraft(p.date)}
+                style={[
+                  modalStyles.choice,
+                  {
+                    borderColor:
+                      dueDraft === p.date ? accent : colors.border,
+                    backgroundColor:
+                      dueDraft === p.date ? colors.soft : colors.card,
+                  },
+                ]}
+              >
+                <Text style={{ color: colors.text }}>{p.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            value={dueDraft}
+            onChangeText={setDueDraft}
+            placeholder={tr(lang, "duePlaceholder")}
+            placeholderTextColor={colors.muted}
+            style={[
+              modalStyles.input,
+              {
+                color: colors.text,
+                borderColor: colors.border,
+                backgroundColor: colors.input || colors.card,
+              },
+            ]}
+          />
+          <Pressable
+            disabled={generatingPlan}
+            onPress={async () => {
+              await update(local);
+              const ok = await onUpdateGoal(goalDraft, dueDraft);
+              if (ok) onClose();
+            }}
+            style={[
+              modalStyles.action,
+              {
+                borderColor: accent,
+                backgroundColor: colors.soft,
+                alignItems: "center",
+                opacity: generatingPlan ? 0.5 : 1,
+              },
+            ]}
+          >
+            <Text style={{ color: accent, fontWeight: "800" }}>
+              {generatingPlan
+                ? tr(lang, "aiThinking")
+                : `✨ ${copy.updateGoalBtn}`}
+            </Text>
+          </Pressable>
+
           <Section title={tr(lang, "language")} colors={colors} />
           <View style={modalStyles.wrap}>
             {LANGS.map((x) => (
@@ -1821,7 +2273,11 @@ function Stats({
   const badges = [
     { icon: "⚡", title: "First Step", unlocked: totalDone >= 1 },
     { icon: "🔥", title: "3-Day Streak", unlocked: s.streak >= 3 },
-    { icon: "🎯", title: "Focus Master", unlocked: (s.focusMinutes ?? 0) >= 50 },
+    {
+      icon: "🎯",
+      title: "Focus Master",
+      unlocked: (s.focusMinutes ?? 0) >= 50,
+    },
     { icon: "🏆", title: "Iron Will 100 XP", unlocked: s.xp >= 100 },
   ];
 
@@ -1864,7 +2320,6 @@ function Stats({
         ))}
       </View>
 
-      {/* AI Behavioral Mirror */}
       <Card title={copy.mirrorTitle} styles={styles}>
         {insights.length === 0 ? (
           <Text style={styles.muted}>{copy.mirrorNoData}</Text>
@@ -1886,7 +2341,6 @@ function Stats({
         )}
       </Card>
 
-      {/* Reward System Achievements */}
       <Card title={copy.achievements} styles={styles}>
         <View style={styles.badgeGrid}>
           {badges.map((b) => (
@@ -2094,7 +2548,13 @@ export function makeStyles(c: AppColors, accent: string) {
       fontWeight: "800",
       letterSpacing: -0.4,
       marginTop: 10,
-      marginBottom: 12,
+      marginBottom: 6,
+    },
+    heroDueText: {
+      color: "#a8a29e",
+      fontSize: 12,
+      fontWeight: "600",
+      marginBottom: 10,
     },
     heroChips: {
       flexDirection: "row",
@@ -2397,37 +2857,107 @@ export function makeStyles(c: AppColors, accent: string) {
 const gateStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,.55)",
+    backgroundColor: "rgba(0,0,0,.65)",
     justifyContent: "center",
     padding: 20,
   },
   box: {
-    borderRadius: 24,
+    borderRadius: 28,
     padding: 22,
+    overflow: "hidden",
+  },
+  stepHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
+  },
+  stepPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  stepPillText: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  dotsRow: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  dot: {
+    height: 8,
+    borderRadius: 4,
   },
   title: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: "900",
-    marginBottom: 8,
+    marginBottom: 6,
+    letterSpacing: -0.4,
   },
   text: {
-    fontSize: 15,
-    lineHeight: 22,
-    marginBottom: 18,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 16,
   },
   lang: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 15,
-    borderWidth: 1,
-    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1.5,
+    borderRadius: 16,
     marginBottom: 10,
   },
   langText: {
     fontSize: 16,
     fontWeight: "700",
     flex: 1,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    marginBottom: 10,
+  },
+  presetRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 10,
+  },
+  presetChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  actionsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 6,
+  },
+  primaryBtn: {
+    paddingVertical: 15,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+  },
+  primaryBtnText: {
+    color: "#ffffff",
+    fontWeight: "800",
+    fontSize: 15,
+  },
+  secondaryBtn: {
+    paddingVertical: 15,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });
 
