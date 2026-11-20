@@ -30,6 +30,12 @@ export type Task = {
   quiz?: { q: string; a: string }[];
 };
 
+export type ChallengeState = {
+  joined: boolean;
+  day: number;
+  lastCompletedDate?: string;
+};
+
 export type State = {
   goal: string;
   due: string;
@@ -39,7 +45,10 @@ export type State = {
   tasks: Task[];
   xp: number;
   streak: number;
+  lastStreakDate?: string;
   energy?: number;
+  focusMinutes?: number;
+  challenge: ChallengeState;
 };
 
 type Settings = {
@@ -72,14 +81,170 @@ const addDays = (days: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+const CHALLENGE_DAYS: Record<Lang, string[]> = {
+  hy: [
+    "20 րոպե կենտրոնացված սովորել առանց հեռախոսի",
+    "30 րոպե ակտիվ մարզվել կամ քայլել",
+    "1 ժամ առանց սոցիալական ցանցերի",
+    "Ավարտել մեկ կիսատ թողած առաջադրանք",
+    "25 րոպե կարդալ մասնագիտական գիրք",
+    "Պլանավորել հաջորդ շաբաթվա 3 գլխավոր նպատակները",
+    "45 րոպե խորը աշխատանք (Deep Work)",
+    "Առանց շաքարի և արագ սննդի օր",
+    "30 րոպե նոր հմտության պրակտիկա",
+    "Մաքրել աշխատասեղանը և թվային ֆայլերը",
+    "25 րոպե Dopamine-Free Focus սեսիա",
+    "Կատարել օրվա ամենաբարդ գործը առաջինը",
+    "40 րոպե մարզում + ձգումներ",
+    "2 ժամ երեկոյան առանց էկրանների քնելուց առաջ",
+    "Վերլուծել անցած 2 շաբաթվա առաջընթացը",
+    "50 րոպե անընդմեջ աշխատանք մեկ նպատակի վրա",
+    "Սովորել և կիրառել 1 նոր գաղափար",
+    "Առավոտյան 30 րոպե առանց հեռախոսի արթնանալուց հետո",
+    "Ավարտել բոլոր պլանավորված առաջադրանքները 100%",
+    "35 րոպե ինտենսիվ ուսուցում",
+    "Կարգավորել քնի ռեժիմը (8 ժամ)",
+    "1 ժամ ստեղծագործական կամ նախագծային աշխատանք",
+    "Առանց բողոքելու և հետաձգելու օր",
+    "45 րոպե ֆիզիկական ակտիվություն",
+    "Կրկնել և ամրապնդել սովորած նյութը",
+    "2×25 րոպե Focus Mode սեսիա",
+    "Օգնել կամ կիսվել օգտակար գիտելիքով",
+    "Ամփոփել ամսվա հիմնական ձեռքբերումները",
+    "60 րոպե առավելագույն կենտրոնացում գլխավոր նպատակին",
+    "Եզրափակիչ թեստ․ կատարել օրվա ամբողջ պլանը առանց շեղումների",
+  ],
+  ru: [
+    "20 минут учёбы без телефона",
+    "30 минут тренировки или активной ходьбы",
+    "1 час без социальных сетей",
+    "Завершить одно отложенное дело",
+    "25 минут чтения профильной книги",
+    "Спланировать 3 главные цели недели",
+    "45 минут глубокой работы (Deep Work)",
+    "День без фастфуда и лишнего сахара",
+    "30 минут практики нового навыка",
+    "Навести порядок на рабочем месте",
+    "25 минут в режиме Dopamine-Free Focus",
+    "Сделать самую сложную задачу первой",
+    "40 минут тренировки и растяжки",
+    "2 часа без экранов перед сном",
+    "Проанализировать прогресс за 2 недели",
+    "50 минут непрерывной работы над целью",
+    "Изучить и применить 1 новую идею",
+    "30 минут утром без смартфона",
+    "Выполнить 100% задач на день",
+    "35 минут интенсивного обучения",
+    "Соблюсти режим сна (8 часов)",
+    "1 час работы над личным проектом",
+    "День без прокрастинации",
+    "45 минут физической активности",
+    "Повторить и закрепить изученное",
+    "2×25 минут в Focus Mode",
+    "Поделиться полезным опытом или помочь",
+    "Подвести промежуточные итоги месяца",
+    "60 минут максимального фокуса на главной цели",
+    "Финальный день: выполнить план дня без отвлечений",
+  ],
+  en: [
+    "20 minutes of focused study without phone",
+    "30 minutes of workout or brisk walk",
+    "1 hour without social media",
+    "Finish one unfinished task",
+    "25 minutes of reading",
+    "Plan 3 main goals for the week",
+    "45 minutes of Deep Work",
+    "Zero junk food day",
+    "30 minutes practicing a core skill",
+    "Declutter workspace and digital files",
+    "25-minute Dopamine-Free Focus session",
+    "Complete the hardest task first",
+    "40 minutes of training + mobility",
+    "2 hours screen-free before sleep",
+    "Review your 2-week progress",
+    "50 minutes uninterrupted goal work",
+    "Learn and apply 1 new concept",
+    "First 30 minutes of morning phone-free",
+    "Complete 100% of daily tasks",
+    "35 minutes of intense study",
+    "Maintain 8 hours of sleep",
+    "1 hour building your main project",
+    "Zero procrastination day",
+    "45 minutes of physical activity",
+    "Review and reinforce key notes",
+    "2×25 min Focus Mode sessions",
+    "Share knowledge or help a peer",
+    "Summarize your monthly milestones",
+    "60 minutes peak focus on main goal",
+    "Final Boss Day: finish full plan distraction-free",
+  ],
+};
+
+const UI_COPY: Record<Lang, Record<string, string>> = {
+  hy: {
+    challengeTitle: "30-օրյա IronWill մարտահրավեր",
+    challengeJoin: "Միանալ 30-օրյա մարտահրավերին",
+    challengeDesc: "Ամեն օր 1 հստակ քայլ՝ երկաթյա կարգապահություն կառուցելու համար։",
+    dayLabel: "Օր",
+    completeChallenge: "Կատարել օրվա մարտահրավերը (+25 XP)",
+    challengeDoneToday: "Այսօրվա մարտահրավերը կատարված է ✓",
+    mirrorTitle: "AI Behavioral Mirror • Վարքագծի հայելի",
+    mirrorNoData: "Կատարիր մի քանի առաջադրանք, որպեսզի AI-ն վերլուծի քո վարքագիծը։",
+    focusTitle: "Dopamine-Free Focus Mode",
+    focusDesc: "Ընտրիր 25 կամ 50 րոպե և աշխատիր առանց շեղումների։",
+    focusStart: "Սկսել",
+    focusStop: "Դադարեցնել",
+    focusComplete: "Ֆոկուս սեսիան ավարտվեց (+20 XP)",
+    achievements: "Ձեռքբերումներ",
+    focusedMin: "Ֆոկուս րոպե",
+  },
+  ru: {
+    challengeTitle: "30-дневный IronWill челлендж",
+    challengeJoin: "Присоединиться к 30-дневному челленджу",
+    challengeDesc: "Каждый день 1 главное действие для железной дисциплины.",
+    dayLabel: "День",
+    completeChallenge: "Выполнить челлендж дня (+25 XP)",
+    challengeDoneToday: "Челлендж на сегодня выполнен ✓",
+    mirrorTitle: "AI Behavioral Mirror • Зеркало поведения",
+    mirrorNoData: "Выполните несколько задач, чтобы AI проанализировал ваш ритм.",
+    focusTitle: "Dopamine-Free Focus Mode",
+    focusDesc: "Выберите 25 или 50 минут и работайте без отвлечений.",
+    focusStart: "Старт",
+    focusStop: "Стоп",
+    focusComplete: "Фокус-сессия завершена (+20 XP)",
+    achievements: "Достижения",
+    focusedMin: "Минут фокуса",
+  },
+  en: {
+    challengeTitle: "30-Day IronWill Challenge",
+    challengeJoin: "Join 30-Day Challenge",
+    challengeDesc: "One core daily mission to build unbreakable discipline.",
+    dayLabel: "Day",
+    completeChallenge: "Complete Today's Challenge (+25 XP)",
+    challengeDoneToday: "Today's Challenge Completed ✓",
+    mirrorTitle: "AI Behavioral Mirror",
+    mirrorNoData: "Complete a few tasks so AI can analyze your behavior patterns.",
+    focusTitle: "Dopamine-Free Focus Mode",
+    focusDesc: "Set 25 or 50 minutes and work distraction-free.",
+    focusStart: "Start",
+    focusStop: "Stop",
+    focusComplete: "Focus session completed (+20 XP)",
+    achievements: "Achievements",
+    focusedMin: "Focus min",
+  },
+};
+
 const initial: State = {
   goal: "",
   due: "",
+  level: 1,
   difficulty: 3,
   tasks: [],
   xp: 0,
   streak: 0,
   energy: 3,
+  focusMinutes: 0,
+  challenge: { joined: false, day: 1 },
 };
 
 const defaultSettings: Settings = {
@@ -94,9 +259,106 @@ const defaultSettings: Settings = {
   reminderMode: "notification",
 };
 
+function calcLevel(xp: number) {
+  return Math.min(10, Math.floor(xp / 100) + 1);
+}
+
+function normalizeStreak(st: State): State {
+  if (!st.lastStreakDate) return st;
+  const yesterday = addDays(-1);
+  if (st.lastStreakDate !== today() && st.lastStreakDate !== yesterday) {
+    return { ...st, streak: 0 };
+  }
+  return st;
+}
+
+function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
+  if (tasks.length < 2) return [];
+
+  const doneTasks = tasks.filter((t) => t.done);
+  const eveningDone = doneTasks.filter((t) => Number(t.time.split(":")[0]) >= 17).length;
+  const morningDone = doneTasks.filter((t) => Number(t.time.split(":")[0]) < 17).length;
+
+  const longTasks = tasks.filter((t) => t.min >= 45);
+  const longSkipped = longTasks.filter((t) => !t.done).length;
+
+  const last7 = tasks.filter((t) => t.date >= addDays(-7));
+  const prev7 = tasks.filter((t) => t.date >= addDays(-14) && t.date < addDays(-7));
+  const lastRate = last7.length ? last7.filter((t) => t.done).length / last7.length : 0;
+  const prevRate = prev7.length ? prev7.filter((t) => t.done).length / prev7.length : 0;
+  const delta = Math.round((lastRate - prevRate) * 100);
+
+  const insights: string[] = [];
+
+  if (lang === "hy") {
+    if (eveningDone > morningDone) {
+      insights.push("Դու ավելի արդյունավետ ես երեկոյան ժամերին, քան առավոտյան։");
+    } else if (morningDone > eveningDone) {
+      insights.push("Քո ամենաբարձր արդյունավետությունը ցերեկային/առավոտյան ժամերին է։");
+    }
+    if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
+      insights.push("Դու ավելի հաճախ բաց ես թողնում 45+ րոպեանոց առաջադրանքները․ բաժանիր դրանք 25 րոպեանոց մասերի։");
+    }
+    if (prev7.length > 0 && delta !== 0) {
+      insights.push(
+        delta > 0
+          ? `Այս շաբաթ քո կատարողականը բարելավվել է ${delta}%-ով։`
+          : `Այս շաբաթ կատարողականը նվազել է ${Math.abs(delta)}%-ով․ փորձիր փոքր քայլերով սկսել։`
+      );
+    } else {
+      const overall = Math.round((doneTasks.length / tasks.length) * 100);
+      insights.push(`Ընդհանուր առաջադրանքների կատարման ցուցանիշը կազմում է ${overall}%։`);
+    }
+  } else if (lang === "ru") {
+    if (eveningDone > morningDone) {
+      insights.push("Вы эффективнее вечером, чем в утренние часы.");
+    } else if (morningDone > eveningDone) {
+      insights.push("Пик вашей продуктивности приходится на первую половину дня.");
+    }
+    if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
+      insights.push("Задачи длиннее 45 минут чаще остаются невыполненными — дробите их по 25 минут.");
+    }
+    if (prev7.length > 0 && delta !== 0) {
+      insights.push(
+        delta > 0
+          ? `На этой неделе ваша продуктивность выросла на ${delta}%.`
+          : `На этой неделе выполнение снизилось на ${Math.abs(delta)}%.`
+      );
+    } else {
+      const overall = Math.round((doneTasks.length / tasks.length) * 100);
+      insights.push(`Общий процент выполнения задач: ${overall}%.`);
+    }
+  } else {
+    if (eveningDone > morningDone) {
+      insights.push("You complete more tasks in the evening than in the morning.");
+    } else if (morningDone > eveningDone) {
+      insights.push("Your peak execution window is earlier in the day.");
+    }
+    if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
+      insights.push("Tasks over 45 min are skipped more often — split them into 25-min blocks.");
+    }
+    if (prev7.length > 0 && delta !== 0) {
+      insights.push(
+        delta > 0
+          ? `Your completion rate improved by ${delta}% this week.`
+          : `Your completion rate dropped by ${Math.abs(delta)}% this week.`
+      );
+    } else {
+      const overall = Math.round((doneTasks.length / tasks.length) * 100);
+      insights.push(`Overall task completion rate is ${overall}%.`);
+    }
+  }
+
+  return insights;
+}
+
 async function loadState(): Promise<State> {
   const raw = await AsyncStorage.getItem(KEY);
-  return raw ? { ...initial, ...JSON.parse(raw) } : initial;
+  const parsed = raw ? { ...initial, ...JSON.parse(raw) } : initial;
+  return normalizeStreak({
+    ...parsed,
+    challenge: { ...initial.challenge, ...(parsed.challenge || {}) },
+  });
 }
 
 async function saveState(s: State) {
@@ -127,6 +389,9 @@ export default function Home() {
   const [coach, setCoach] = useState("");
   const [coachInput, setCoachInput] = useState("");
 
+  const [focusDur, setFocusDur] = useState<25 | 50>(25);
+  const [focusLeft, setFocusLeft] = useState<number | null>(null);
+
   const [tab, setTab] = useState<"today" | "coach" | "study" | "stats">("today");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -153,6 +418,27 @@ export default function Home() {
   }, []);
 
   const lang = settings.language;
+  const copy = UI_COPY[lang] || UI_COPY.en;
+
+  const update = async (next: State) => {
+    const withLevel = { ...next, level: calcLevel(next.xp) };
+    setS(withLevel);
+    await saveState(withLevel);
+  };
+
+  useEffect(() => {
+    if (focusLeft === null) return;
+    if (focusLeft <= 0) {
+      setFocusLeft(null);
+      const nextXp = s.xp + 20;
+      const nextFocus = (s.focusMinutes ?? 0) + focusDur;
+      update({ ...s, xp: nextXp, focusMinutes: nextFocus });
+      Alert.alert("IronWill", copy.focusComplete);
+      return;
+    }
+    const id = setTimeout(() => setFocusLeft((v) => (v !== null ? v - 1 : null)), 1000);
+    return () => clearTimeout(id);
+  }, [focusLeft]);
 
   const dark =
     settings.themeMode === "dark" ||
@@ -188,15 +474,29 @@ export default function Home() {
     ? Math.round((completed / todays.length) * 100)
     : 0;
 
-  const update = async (next: State) => {
-    setS(next);
-    await saveState(next);
-  };
-
   const updateSettings = async (next: Settings) => {
     setSettings(next);
     await saveSettings(next);
   };
+
+  function applyDailyActivity(base: State, xpDelta: number): State {
+    const t = today();
+    const y = addDays(-1);
+    let nextStreak = base.streak;
+    let nextLastDate = base.lastStreakDate;
+
+    if (xpDelta > 0 && base.lastStreakDate !== t) {
+      nextStreak = base.lastStreakDate === y ? base.streak + 1 : 1;
+      nextLastDate = t;
+    }
+
+    return {
+      ...base,
+      xp: Math.max(0, base.xp + xpDelta),
+      streak: nextStreak,
+      lastStreakDate: nextLastDate,
+    };
+  }
 
   async function runRecovery() {
     const unfinished = todays.filter((t) => !t.done);
@@ -244,7 +544,7 @@ export default function Home() {
       const result = await ai("plan", {
         goal,
         due,
-        level: s.level ?? 3,
+        level: s.level ?? 1,
         difficulty: s.difficulty,
         energy,
         language: lang,
@@ -296,12 +596,30 @@ export default function Home() {
   async function toggleTask(task: Task) {
     const next = { ...task, done: !task.done };
     const tasks = s.tasks.map((t) => (t.id === task.id ? next : t));
-    await update({
-      ...s,
-      tasks,
-      xp: Math.max(0, s.xp + (next.done ? 10 : -10)),
-    });
+    const updated = applyDailyActivity({ ...s, tasks }, next.done ? 10 : -10);
+    await update(updated);
   }
+
+  async function completeChallengeDay() {
+    if (s.challenge.lastCompletedDate === today()) return;
+    const nextDay = s.challenge.day >= 30 ? 1 : s.challenge.day + 1;
+    const updated = applyDailyActivity(
+      {
+        ...s,
+        challenge: {
+          joined: true,
+          day: nextDay,
+          lastCompletedDate: today(),
+        },
+      },
+      25
+    );
+    await update(updated);
+  }
+
+  const challengeList = CHALLENGE_DAYS[lang] || CHALLENGE_DAYS.en;
+  const challengeIndex = Math.max(0, Math.min(29, (s.challenge.day || 1) - 1));
+  const challengeDoneToday = s.challenge.lastCompletedDate === today();
 
   if (!loaded) {
     return (
@@ -321,7 +639,7 @@ export default function Home() {
             Iron<Text style={{ color: accent }}>Will</Text>
           </Text>
           <Text style={styles.muted}>
-            AI goal assistant • {tr(lang, "todayShort")}
+            Lvl {s.level ?? 1} • {tr(lang, "todayShort")}
           </Text>
         </View>
         <View style={styles.headerRight}>
@@ -379,7 +697,7 @@ export default function Home() {
                 </View>
                 <View style={styles.heroChip}>
                   <Text style={styles.heroChipText}>
-                    🎯 {s.difficulty}/5
+                    🏆 Lvl {s.level ?? 1}/10
                   </Text>
                 </View>
               </View>
@@ -406,8 +724,120 @@ export default function Home() {
               )}
             </View>
 
-            <Card title={tr(lang, "goalAssistant")} styles={styles}>
-              <Text style={styles.text}>{tr(lang, "goalAssistantText")}</Text>
+            {/* 30-Day IronWill Challenge */}
+            <Card title={copy.challengeTitle} styles={styles}>
+              {!s.challenge.joined ? (
+                <>
+                  <Text style={styles.text}>{copy.challengeDesc}</Text>
+                  <View style={{ height: 10 }} />
+                  <Button
+                    title={copy.challengeJoin}
+                    onPress={() =>
+                      update({
+                        ...s,
+                        challenge: { joined: true, day: 1 },
+                      })
+                    }
+                    styles={styles}
+                    accent={accent}
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={styles.challengeHeadRow}>
+                    <View
+                      style={[
+                        styles.metaPill,
+                        { backgroundColor: colors.soft },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.metaPillText,
+                          { color: accent, fontWeight: "800" },
+                        ]}
+                      >
+                        {copy.dayLabel} {s.challenge.day}/30
+                      </Text>
+                    </View>
+                    <Text style={styles.microLabel}>
+                      {Math.round(((s.challenge.day - 1) / 30) * 100)}%
+                    </Text>
+                  </View>
+                  <Text style={[styles.taskTitle, { marginTop: 8, marginBottom: 10 }]}>
+                    {challengeList[challengeIndex]}
+                  </Text>
+                  <Button
+                    title={
+                      challengeDoneToday
+                        ? copy.challengeDoneToday
+                        : copy.completeChallenge
+                    }
+                    disabled={challengeDoneToday}
+                    onPress={completeChallengeDay}
+                    styles={styles}
+                    accent={accent}
+                  />
+                </>
+              )}
+            </Card>
+
+            {/* Dopamine-Free Focus Mode */}
+            <Card title={copy.focusTitle} styles={styles}>
+              <Text style={styles.text}>{copy.focusDesc}</Text>
+              <View style={[styles.presetRow, { marginTop: 10 }]}>
+                {([25, 50] as const).map((m) => {
+                  const selected = focusDur === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      disabled={focusLeft !== null}
+                      onPress={() => setFocusDur(m)}
+                      style={[
+                        styles.presetChip,
+                        {
+                          borderColor: selected ? accent : colors.border,
+                          backgroundColor: selected ? colors.soft : colors.input,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.presetChipText,
+                          { color: selected ? accent : colors.muted },
+                        ]}
+                      >
+                        {m} {tr(lang, "minutes")}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {focusLeft !== null && (
+                <Text
+                  style={[
+                    styles.big,
+                    { fontSize: 40, textAlign: "center", marginVertical: 8 },
+                  ]}
+                >
+                  {String(Math.floor(focusLeft / 60)).padStart(2, "0")}:
+                  {String(focusLeft % 60).padStart(2, "0")}
+                </Text>
+              )}
+
+              <Button
+                title={
+                  focusLeft !== null
+                    ? copy.focusStop
+                    : `${copy.focusStart} (${focusDur}m)`
+                }
+                onPress={() =>
+                  setFocusLeft(focusLeft !== null ? null : focusDur * 60)
+                }
+                styles={styles}
+                accent={accent}
+              />
             </Card>
 
             <Card title={tr(lang, "energy")} styles={styles}>
@@ -1377,12 +1807,22 @@ function Stats({
   colors: AppColors;
   accent: string;
 }) {
+  const copy = UI_COPY[lang] || UI_COPY.en;
   const totalDone = s.tasks.filter((t) => t.done).length;
+  const insights = buildBehaviorInsights(s.tasks, lang);
+
   const metrics = [
     { label: tr(lang, "xp"), value: `${s.xp}` },
     { label: tr(lang, "level"), value: `${s.level ?? 1}/10` },
     { label: tr(lang, "streak"), value: `${s.streak}` },
-    { label: tr(lang, "difficulty"), value: `${s.difficulty}/5` },
+    { label: copy.focusedMin, value: `${s.focusMinutes ?? 0}` },
+  ];
+
+  const badges = [
+    { icon: "⚡", title: "First Step", unlocked: totalDone >= 1 },
+    { icon: "🔥", title: "3-Day Streak", unlocked: s.streak >= 3 },
+    { icon: "🎯", title: "Focus Master", unlocked: (s.focusMinutes ?? 0) >= 50 },
+    { icon: "🏆", title: "Iron Will 100 XP", unlocked: s.xp >= 100 },
   ];
 
   return (
@@ -1423,6 +1863,57 @@ function Stats({
           </View>
         ))}
       </View>
+
+      {/* AI Behavioral Mirror */}
+      <Card title={copy.mirrorTitle} styles={styles}>
+        {insights.length === 0 ? (
+          <Text style={styles.muted}>{copy.mirrorNoData}</Text>
+        ) : (
+          insights.map((line, i) => (
+            <View
+              key={i}
+              style={[
+                styles.answer,
+                {
+                  backgroundColor: colors.soft,
+                  marginTop: i === 0 ? 0 : 8,
+                },
+              ]}
+            >
+              <Text style={styles.text}>🪞 {line}</Text>
+            </View>
+          ))
+        )}
+      </Card>
+
+      {/* Reward System Achievements */}
+      <Card title={copy.achievements} styles={styles}>
+        <View style={styles.badgeGrid}>
+          {badges.map((b) => (
+            <View
+              key={b.title}
+              style={[
+                styles.achievementPill,
+                {
+                  borderColor: b.unlocked ? accent : colors.border,
+                  backgroundColor: b.unlocked ? colors.soft : colors.input,
+                  opacity: b.unlocked ? 1 : 0.45,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 18 }}>{b.icon}</Text>
+              <Text
+                style={[
+                  styles.metaPillText,
+                  { color: b.unlocked ? accent : colors.muted },
+                ]}
+              >
+                {b.title}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </Card>
 
       <Card title={tr(lang, "mainDifference")} styles={styles}>
         <Text style={styles.text}>{tr(lang, "mainDifferenceText")}</Text>
@@ -1634,6 +2125,11 @@ export function makeStyles(c: AppColors, accent: string) {
       color: "#ffffff",
       fontWeight: "700",
       fontSize: 13,
+    },
+    challengeHeadRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
     },
     progress: {
       height: 10,
@@ -1880,6 +2376,20 @@ export function makeStyles(c: AppColors, accent: string) {
       fontWeight: "900",
       color: accent,
       fontVariant: ["tabular-nums"],
+    },
+    badgeGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    achievementPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 14,
+      borderWidth: 1,
     },
   });
 }
