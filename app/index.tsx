@@ -50,6 +50,7 @@ export type State = {
   lastStreakDate?: string;
   energy?: number;
   focusMinutes?: number;
+  focusSessions?: number;
   challenge: ChallengeState;
 };
 
@@ -71,7 +72,10 @@ type AppColors = Palette & {
   onAccent: string;
   track: string;
   glassBorder: string;
+  softText: string;
 };
+
+type TabKey = "today" | "coach" | "study" | "stats" | "profile";
 
 const KEY = "ironwill_state_v2";
 const SETTINGS_KEY = "ironwill_settings_v2";
@@ -83,6 +87,14 @@ const addDays = (days: number) => {
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
 };
+
+function cleanMarkdown(raw: string): string {
+  return raw
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(/^#+\s*/gm, "")
+    .trim();
+}
 
 const CHALLENGE_DAYS: Record<Lang, string[]> = {
   hy: [
@@ -183,6 +195,24 @@ const CHALLENGE_DAYS: Record<Lang, string[]> = {
   ],
 };
 
+const QUICK_PROMPTS: Record<Lang, string[]> = {
+  hy: [
+    "Բաժանիր բարդ գործս 20 րոպեանոց քայլերի",
+    "Ինչպե՞ս չշեղվել այսօր երեկոյան",
+    "Տուր 1 արագ խորհուրդ կենտրոնանալու համար",
+  ],
+  ru: [
+    "Разбей сложную задачу на шаги по 20 минут",
+    "Как не сорваться и не уйти в прокрастинацию сегодня",
+    "Дай 1 короткий совет для максимального фокуса",
+  ],
+  en: [
+    "Break my hard task into 20-minute steps",
+    "How do I stay locked in without burning out today",
+    "Give me 1 sharp tip for deep focus right now",
+  ],
+};
+
 const UI_COPY: Record<Lang, Record<string, string>> = {
   hy: {
     todayPlanTitle: "Այսօրվա պլան և առաջադրանքներ",
@@ -191,17 +221,21 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     backStep: "Հետ",
     startJourney: "Ստեղծել AI պլանը և սկսել",
     onboardingGoalTitle: "Քո գլխավոր նպատակը և ժամկետը",
-    onboardingGoalSub: "Գրիր ինչի ես ուզում հասնել, և AI-ն կկազմի այսօրվա քայլերի պլանը։",
-    changeGoalInSettings: "Նպատակը և ժամկետը կարող ես փոխել Կարգավորումներում (⚙️)։",
+    onboardingGoalSub:
+      "Գրիր ինչի ես ուզում հասնել, և AI-ն կկազմի այսօրվա քայլերի պլանը։",
+    changeGoalInSettings:
+      "Նպատակը և ժամկետը կարող ես փոխել Կարգավորումներում (⚙️)։",
     updateGoalBtn: "Պահպանել նպատակը և թարմացնել AI պլանը",
     challengeTitle: "30-օրյա IronWill մարտահրավեր",
     challengeJoin: "Միանալ 30-օրյա մարտահրավերին",
-    challengeDesc: "Ամեն օր 1 հստակ քայլ՝ երկաթյա կարգապահություն կառուցելու համար։",
+    challengeDesc:
+      "Ամեն օր 1 հստակ քայլ՝ երկաթյա կարգապահություն կառուցելու համար։",
     dayLabel: "Օր",
     completeChallenge: "Կատարել օրվա մարտահրավերը (+25 XP)",
     challengeDoneToday: "Այսօրվա մարտահրավերը կատարված է ✓",
     mirrorTitle: "AI Behavioral Mirror • Վարքագծի հայելի",
-    mirrorNoData: "Կատարիր մի քանի առաջադրանք, որպեսզի AI-ն վերլուծի քո վարքագիծը։",
+    mirrorNoData:
+      "Կատարիր մի քանի առաջադրանք, որպեսզի AI-ն վերլուծի քո վարքագիծը։",
     focusTitle: "Dopamine-Free Focus Mode",
     focusDesc: "Ընտրիր 25 կամ 50 րոպե և աշխատիր առանց շեղումների։",
     focusStart: "Սկսել",
@@ -209,6 +243,11 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     focusComplete: "Ֆոկուս սեսիան ավարտվեց (+20 XP)",
     achievements: "Ձեռքբերումներ",
     focusedMin: "Ֆոկուս րոպե",
+    sessionsLabel: "Սեսիաներ",
+    profileTab: "Պրոֆիլ",
+    profileTitle: "Քո IronWill պրոֆիլը",
+    nextLevelXp: "Մինչև հաջորդ մակարդակ",
+    concentrationStats: "Կենտրոնացման վիճակագրություն",
   },
   ru: {
     todayPlanTitle: "План и задачи на сегодня",
@@ -217,8 +256,10 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     backStep: "Назад",
     startJourney: "Создать AI-план и начать",
     onboardingGoalTitle: "Твоя главная цель и дедлайн",
-    onboardingGoalSub: "Укажи цель и срок — AI сразу составит пошаговый план на сегодня.",
-    changeGoalInSettings: "Сменить цель и дедлайн можно в Настройках (⚙️).",
+    onboardingGoalSub:
+      "Укажи цель и срок — AI сразу составит пошаговый план на сегодня.",
+    changeGoalInSettings:
+      "Сменить цель и дедлайн можно в Настройках (⚙️).",
     updateGoalBtn: "Обновить цель и пересоздать AI-план",
     challengeTitle: "30-дневный IronWill челлендж",
     challengeJoin: "Присоединиться к 30-дневному челленджу",
@@ -227,7 +268,8 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     completeChallenge: "Выполнить челлендж дня (+25 XP)",
     challengeDoneToday: "Челлендж на сегодня выполнен ✓",
     mirrorTitle: "AI Behavioral Mirror • Зеркало поведения",
-    mirrorNoData: "Выполните несколько задач, чтобы AI проанализировал ваш ритм.",
+    mirrorNoData:
+      "Выполните несколько задач, чтобы AI проанализировал ваш ритм.",
     focusTitle: "Dopamine-Free Focus Mode",
     focusDesc: "Выберите 25 или 50 минут и работайте без отвлечений.",
     focusStart: "Старт",
@@ -235,6 +277,11 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     focusComplete: "Фокус-сессия завершена (+20 XP)",
     achievements: "Достижения",
     focusedMin: "Минут фокуса",
+    sessionsLabel: "Сессии",
+    profileTab: "Профиль",
+    profileTitle: "Твой профиль IronWill",
+    nextLevelXp: "До следующего уровня",
+    concentrationStats: "Статистика концентрации",
   },
   en: {
     todayPlanTitle: "Today's AI Plan & Tasks",
@@ -243,8 +290,10 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     backStep: "Back",
     startJourney: "Generate AI Plan & Start",
     onboardingGoalTitle: "Your Main Goal & Deadline",
-    onboardingGoalSub: "Set your goal and deadline — AI will build your action plan for today.",
-    changeGoalInSettings: "You can change your goal and deadline anytime in Settings (⚙️).",
+    onboardingGoalSub:
+      "Set your goal and deadline — AI will build your action plan for today.",
+    changeGoalInSettings:
+      "You can change your goal and deadline anytime in Settings (⚙️).",
     updateGoalBtn: "Save Goal & Regenerate AI Plan",
     challengeTitle: "30-Day IronWill Challenge",
     challengeJoin: "Join 30-Day Challenge",
@@ -253,7 +302,8 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     completeChallenge: "Complete Today's Challenge (+25 XP)",
     challengeDoneToday: "Today's Challenge Completed ✓",
     mirrorTitle: "AI Behavioral Mirror",
-    mirrorNoData: "Complete a few tasks so AI can analyze your behavior patterns.",
+    mirrorNoData:
+      "Complete a few tasks so AI can analyze your behavior patterns.",
     focusTitle: "Dopamine-Free Focus Mode",
     focusDesc: "Set 25 or 50 minutes and work distraction-free.",
     focusStart: "Start",
@@ -261,6 +311,11 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     focusComplete: "Focus session completed (+20 XP)",
     achievements: "Achievements",
     focusedMin: "Focus min",
+    sessionsLabel: "Sessions",
+    profileTab: "Profile",
+    profileTitle: "Your IronWill Profile",
+    nextLevelXp: "To next level",
+    concentrationStats: "Concentration Statistics",
   },
 };
 
@@ -274,6 +329,7 @@ const initial: State = {
   streak: 0,
   energy: 3,
   focusMinutes: 0,
+  focusSessions: 0,
   challenge: { joined: false, day: 1 },
 };
 
@@ -306,28 +362,44 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
   if (tasks.length < 2) return [];
 
   const doneTasks = tasks.filter((t) => t.done);
-  const eveningDone = doneTasks.filter((t) => Number(t.time.split(":")[0]) >= 17).length;
-  const morningDone = doneTasks.filter((t) => Number(t.time.split(":")[0]) < 17).length;
+  const eveningDone = doneTasks.filter(
+    (t) => Number(t.time.split(":")[0]) >= 17
+  ).length;
+  const morningDone = doneTasks.filter(
+    (t) => Number(t.time.split(":")[0]) < 17
+  ).length;
 
   const longTasks = tasks.filter((t) => t.min >= 45);
   const longSkipped = longTasks.filter((t) => !t.done).length;
 
   const last7 = tasks.filter((t) => t.date >= addDays(-7));
-  const prev7 = tasks.filter((t) => t.date >= addDays(-14) && t.date < addDays(-7));
-  const lastRate = last7.length ? last7.filter((t) => t.done).length / last7.length : 0;
-  const prevRate = prev7.length ? prev7.filter((t) => t.done).length / prev7.length : 0;
+  const prev7 = tasks.filter(
+    (t) => t.date >= addDays(-14) && t.date < addDays(-7)
+  );
+  const lastRate = last7.length
+    ? last7.filter((t) => t.done).length / last7.length
+    : 0;
+  const prevRate = prev7.length
+    ? prev7.filter((t) => t.done).length / prev7.length
+    : 0;
   const delta = Math.round((lastRate - prevRate) * 100);
 
   const insights: string[] = [];
 
   if (lang === "hy") {
     if (eveningDone > morningDone) {
-      insights.push("Դու ավելի արդյունավետ ես երեկոյան ժամերին, քան առավոտյան։");
+      insights.push(
+        "Դու ավելի արդյունավետ ես երեկոյան ժամերին, քան առավոտյան։"
+      );
     } else if (morningDone > eveningDone) {
-      insights.push("Քո ամենաբարձր արդյունավետությունը ցերեկային/առավոտյան ժամերին է։");
+      insights.push(
+        "Քո ամենաբարձր արդյունավետությունը ցերեկային/առավոտյան ժամերին է։"
+      );
     }
     if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
-      insights.push("Դու ավելի հաճախ բաց ես թողնում 45+ րոպեանոց առաջադրանքները․ բաժանիր դրանք 25 րոպեանոց մասերի։");
+      insights.push(
+        "Դու ավելի հաճախ բաց ես թողնում 45+ րոպեանոց առաջադրանքները․ բաժանիր դրանք 25 րոպեանոց մասերի։"
+      );
     }
     if (prev7.length > 0 && delta !== 0) {
       insights.push(
@@ -337,7 +409,9 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
       );
     } else {
       const overall = Math.round((doneTasks.length / tasks.length) * 100);
-      insights.push(`Ընդհանուր առաջադրանքների կատարման ցուցանիշը կազմում է ${overall}%։`);
+      insights.push(
+        `Ընդհանուր առաջադրանքների կատարման ցուցանիշը կազմում է ${overall}%։`
+      );
     }
   } else if (lang === "ru") {
     if (eveningDone > morningDone) {
@@ -346,7 +420,9 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
       insights.push("Пик вашей продуктивности приходится на первую половину дня.");
     }
     if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
-      insights.push("Задачи длиннее 45 минут чаще остаются невыполненными — дробите их по 25 минут.");
+      insights.push(
+        "Задачи длиннее 45 минут чаще остаются невыполненными — дробите их по 25 минут."
+      );
     }
     if (prev7.length > 0 && delta !== 0) {
       insights.push(
@@ -365,7 +441,9 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
       insights.push("Your peak execution window is earlier in the day.");
     }
     if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
-      insights.push("Tasks over 45 min are skipped more often — split them into 25-min blocks.");
+      insights.push(
+        "Tasks over 45 min are skipped more often — split them into 25-min blocks."
+      );
     }
     if (prev7.length > 0 && delta !== 0) {
       insights.push(
@@ -412,13 +490,13 @@ function FadeSlideIn({
   children: React.ReactNode;
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(18)).current;
+  const translateY = useRef(new Animated.Value(16)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 420,
+        duration: 380,
         delay,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
@@ -427,7 +505,7 @@ function FadeSlideIn({
         toValue: 0,
         delay,
         damping: 18,
-        stiffness: 140,
+        stiffness: 150,
         useNativeDriver: true,
       }),
     ]).start();
@@ -457,7 +535,7 @@ export default function Home() {
   const [focusDur, setFocusDur] = useState<25 | 50>(25);
   const [focusLeft, setFocusLeft] = useState<number | null>(null);
 
-  const [tab, setTab] = useState<"today" | "coach" | "study" | "stats">("today");
+  const [tab, setTab] = useState<TabKey>("today");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const progressAnim = useRef(new Animated.Value(0)).current;
@@ -504,7 +582,13 @@ export default function Home() {
       setFocusLeft(null);
       const nextXp = s.xp + 20;
       const nextFocus = (s.focusMinutes ?? 0) + focusDur;
-      update({ ...s, xp: nextXp, focusMinutes: nextFocus });
+      const nextSessions = (s.focusSessions ?? 0) + 1;
+      update({
+        ...s,
+        xp: nextXp,
+        focusMinutes: nextFocus,
+        focusSessions: nextSessions,
+      });
       Alert.alert("IronWill", copy.focusComplete);
       return;
     }
@@ -529,7 +613,8 @@ export default function Home() {
     border: dark ? "#292524" : "#e7e5e4",
     input: dark ? "#171412" : "#fafaf9",
     hero: dark ? "#141110" : "#1c1917",
-    soft: mix(accent, dark ? 0.78 : 0.9),
+    soft: dark ? mix(accent, 0.86) : mix(accent, 0.88),
+    softText: dark ? "#fff7ed" : "#1c1917",
     onAccent: "#ffffff",
     track: dark ? "#292524" : "#44403c",
     glassBorder: dark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)",
@@ -671,19 +756,20 @@ export default function Home() {
     }
   }
 
-  async function coachAsk() {
-    if (!coachInput.trim()) return;
+  async function coachAsk(customQuestion?: string) {
+    const q = (customQuestion ?? coachInput).trim();
+    if (!q) return;
     setLoading(true);
     try {
       const answer = await ai("coach", {
         goal: s.goal,
         energy,
         progress: pct,
-        question: coachInput,
+        question: q,
         language: lang,
       });
-      setCoach(answer.text);
-      setCoachInput("");
+      setCoach(cleanMarkdown(answer.text || ""));
+      if (!customQuestion) setCoachInput("");
     } catch (e: any) {
       Alert.alert("AI Coach", e?.message || tr(lang, "aiError"));
     } finally {
@@ -741,9 +827,12 @@ export default function Home() {
           </Text>
         </View>
         <View style={styles.headerRight}>
-          <View style={[styles.badge, { backgroundColor: colors.soft }]}>
+          <Pressable
+            onPress={() => setTab("profile")}
+            style={[styles.badge, { backgroundColor: colors.soft }]}
+          >
             <Text style={[styles.badgeText, { color: accent }]}>{s.xp} XP</Text>
-          </View>
+          </Pressable>
           <Pressable
             onPress={() => setSettingsOpen(true)}
             style={[
@@ -762,7 +851,6 @@ export default function Home() {
       >
         {tab === "today" && (
           <>
-            {/* 1. Hero с целью и прогрессом */}
             <FadeSlideIn delay={0}>
               <View
                 style={[
@@ -786,9 +874,7 @@ export default function Home() {
                   {s.goal || tr(lang, "goalAssistant")}
                 </Text>
 
-                {!!s.due && (
-                  <Text style={styles.heroDueText}>🗓 {s.due}</Text>
-                )}
+                {!!s.due && <Text style={styles.heroDueText}>🗓 {s.due}</Text>}
 
                 <View style={styles.heroChips}>
                   <View style={styles.heroChip}>
@@ -832,7 +918,6 @@ export default function Home() {
               </View>
             </FadeSlideIn>
 
-            {/* 2. Сначала AI-план и выданные цели/задачи на сегодня */}
             <FadeSlideIn delay={70}>
               <Card
                 title={`${copy.todayPlanTitle} • ${completed}/${todays.length}`}
@@ -859,7 +944,6 @@ export default function Home() {
               </Card>
             </FadeSlideIn>
 
-            {/* 3. Затем остальные функции */}
             <FadeSlideIn delay={140}>
               <Card title={tr(lang, "energy")} styles={styles}>
                 <View style={styles.row}>
@@ -1045,11 +1129,56 @@ export default function Home() {
           <FadeSlideIn>
             <Card title="AI Coach" styles={styles}>
               <Text style={styles.text}>{tr(lang, "coachIntro")}</Text>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginTop: 12, marginBottom: 4 }}
+              >
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {(QUICK_PROMPTS[lang] || QUICK_PROMPTS.en).map((qp) => (
+                    <Pressable
+                      key={qp}
+                      disabled={loading}
+                      onPress={() => coachAsk(qp)}
+                      style={[
+                        styles.presetChip,
+                        {
+                          borderColor: colors.border,
+                          backgroundColor: colors.soft,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.presetChipText,
+                          { color: colors.softText },
+                        ]}
+                      >
+                        ✨ {qp}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+
               {coach ? (
-                <View style={[styles.answer, { backgroundColor: colors.soft }]}>
-                  <Text style={styles.text}>{coach}</Text>
+                <View
+                  style={[
+                    styles.answer,
+                    {
+                      backgroundColor: colors.soft,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.text, { color: colors.softText }]}>
+                    {coach}
+                  </Text>
                 </View>
               ) : null}
+
               <TextInput
                 value={coachInput}
                 onChangeText={setCoachInput}
@@ -1060,6 +1189,7 @@ export default function Home() {
                   styles.input,
                   {
                     height: 110,
+                    marginTop: 10,
                     textAlignVertical: "top",
                     color: colors.text,
                     borderColor: colors.border,
@@ -1069,7 +1199,7 @@ export default function Home() {
               />
               <Button
                 title={loading ? "…" : tr(lang, "ask")}
-                onPress={coachAsk}
+                onPress={() => coachAsk()}
                 disabled={loading}
                 styles={styles}
                 accent={accent}
@@ -1098,6 +1228,19 @@ export default function Home() {
               styles={styles}
               colors={colors}
               accent={accent}
+            />
+          </FadeSlideIn>
+        )}
+
+        {tab === "profile" && (
+          <FadeSlideIn>
+            <ProfileScreen
+              s={s}
+              lang={lang}
+              styles={styles}
+              colors={colors}
+              accent={accent}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           </FadeSlideIn>
         )}
@@ -1138,6 +1281,14 @@ export default function Home() {
           label={tr(lang, "stats")}
           active={tab === "stats"}
           onPress={() => setTab("stats")}
+          styles={styles}
+          accent={accent}
+        />
+        <Nav
+          icon="🛡️"
+          label={copy.profileTab}
+          active={tab === "profile"}
+          onPress={() => setTab("profile")}
           styles={styles}
           accent={accent}
         />
@@ -1182,6 +1333,204 @@ export default function Home() {
         accent={accent}
       />
     </SafeAreaView>
+  );
+}
+
+function ProfileScreen({
+  s,
+  lang,
+  styles,
+  colors,
+  accent,
+  onOpenSettings,
+}: {
+  s: State;
+  lang: Lang;
+  styles: ReturnType<typeof makeStyles>;
+  colors: AppColors;
+  accent: string;
+  onOpenSettings: () => void;
+}) {
+  const copy = UI_COPY[lang] || UI_COPY.en;
+  const level = s.level ?? calcLevel(s.xp);
+  const xpInLevel = s.xp % 100;
+  const xpLeft = level >= 10 ? 0 : 100 - xpInLevel;
+  const totalDone = s.tasks.filter((t) => t.done).length;
+  const focusMin = s.focusMinutes ?? 0;
+  const focusSessions = s.focusSessions ?? Math.floor(focusMin / 25);
+
+  const achievements = [
+    {
+      icon: "⚡",
+      title: "First Step",
+      desc: "1+ task completed",
+      unlocked: totalDone >= 1,
+    },
+    {
+      icon: "🔥",
+      title: "3-Day Streak",
+      desc: "3 days in a row",
+      unlocked: s.streak >= 3,
+    },
+    {
+      icon: "🎯",
+      title: "Focus Master",
+      desc: "50+ focus minutes",
+      unlocked: focusMin >= 50,
+    },
+    {
+      icon: "🏆",
+      title: "Iron Will 100 XP",
+      desc: "Reached 100 XP",
+      unlocked: s.xp >= 100,
+    },
+    {
+      icon: "🗓️",
+      title: "Challenger",
+      desc: "Joined 30-day run",
+      unlocked: s.challenge.joined,
+    },
+    {
+      icon: "💎",
+      title: "Deep Grinder",
+      desc: "3+ focus sessions",
+      unlocked: focusSessions >= 3,
+    },
+  ];
+
+  return (
+    <>
+      <Card title={copy.profileTitle} styles={styles}>
+        <View style={styles.profileTop}>
+          <View style={[styles.avatarBox, { backgroundColor: colors.soft }]}>
+            <Text style={{ fontSize: 28 }}>🛡️</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.taskTitle, { fontSize: 18 }]}>
+              {s.goal || "IronWill"}
+            </Text>
+            <Text style={styles.small}>
+              Level {level} / 10 • {s.xp} XP
+            </Text>
+          </View>
+          <Pressable
+            onPress={onOpenSettings}
+            style={[
+              styles.presetChip,
+              { borderColor: colors.border, backgroundColor: colors.input },
+            ]}
+          >
+            <Text style={[styles.presetChipText, { color: colors.text }]}>
+              ⚙️
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.progress}>
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${xpInLevel}%`, backgroundColor: accent },
+            ]}
+          />
+        </View>
+        <Text style={styles.small}>
+          {copy.nextLevelXp}: {xpLeft} XP
+        </Text>
+      </Card>
+
+      <View style={styles.statGrid}>
+        <View
+          style={[
+            styles.statTile,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.statValue, { color: accent }]}>{s.xp}</Text>
+          <Text style={styles.small}>{tr(lang, "xp")}</Text>
+        </View>
+        <View
+          style={[
+            styles.statTile,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.statValue, { color: accent }]}>{level}/10</Text>
+          <Text style={styles.small}>{tr(lang, "level")}</Text>
+        </View>
+        <View
+          style={[
+            styles.statTile,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.statValue, { color: accent }]}>🔥 {s.streak}</Text>
+          <Text style={styles.small}>{tr(lang, "streak")}</Text>
+        </View>
+        <View
+          style={[
+            styles.statTile,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.statValue, { color: accent }]}>
+            {focusMin}m
+          </Text>
+          <Text style={styles.small}>{copy.focusedMin}</Text>
+        </View>
+      </View>
+
+      <Card title={copy.concentrationStats} styles={styles}>
+        <View style={styles.statHeroRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.taskTitle}>{copy.focusedMin}</Text>
+            <Text style={[styles.statValue, { color: accent }]}>
+              {focusMin} {tr(lang, "minutes")}
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.taskTitle}>{copy.sessionsLabel}</Text>
+            <Text style={[styles.statValue, { color: accent }]}>
+              {focusSessions}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
+      <Card title={copy.achievements} styles={styles}>
+        <View style={styles.badgeGrid}>
+          {achievements.map((a) => (
+            <View
+              key={a.title}
+              style={[
+                styles.achievementCard,
+                {
+                  borderColor: a.unlocked ? accent : colors.border,
+                  backgroundColor: a.unlocked ? colors.soft : colors.input,
+                  opacity: a.unlocked ? 1 : 0.5,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 20 }}>{a.icon}</Text>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.taskTitle,
+                    { color: a.unlocked ? colors.softText : colors.muted },
+                  ]}
+                >
+                  {a.title}
+                </Text>
+                <Text style={styles.microLabel}>{a.desc}</Text>
+              </View>
+              {a.unlocked && (
+                <Text style={{ color: accent, fontWeight: "900" }}>✓</Text>
+              )}
+            </View>
+          ))}
+        </View>
+      </Card>
+    </>
   );
 }
 
@@ -1360,7 +1709,9 @@ function OnboardingGate({
             <View
               style={[gateStyles.stepPill, { backgroundColor: colors.soft }]}
             >
-              <Text style={[gateStyles.stepPillText, { color: accent }]}>
+              <Text
+                style={[gateStyles.stepPillText, { color: colors.softText }]}
+              >
                 {copy.stepBadge} {step}/2
               </Text>
             </View>
@@ -1419,7 +1770,10 @@ function OnboardingGate({
                           : "🇦🇲"}
                       </Text>
                       <Text
-                        style={[gateStyles.langText, { color: colors.text }]}
+                        style={[
+                          gateStyles.langText,
+                          { color: selected ? colors.softText : colors.text },
+                        ]}
                       >
                         {x.native}
                       </Text>
@@ -1491,7 +1845,7 @@ function OnboardingGate({
                           style={{
                             fontSize: 12,
                             fontWeight: "700",
-                            color: selected ? accent : colors.muted,
+                            color: selected ? colors.softText : colors.muted,
                           }}
                         >
                           {p.label}
@@ -1653,7 +2007,6 @@ function SettingsModal({
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-          {/* Раздел смены цели и дедлайна в настройках */}
           <Section title={tr(lang, "goalDeadline")} colors={colors} />
           <TextInput
             value={goalDraft}
@@ -1690,7 +2043,13 @@ function SettingsModal({
                   },
                 ]}
               >
-                <Text style={{ color: colors.text }}>{p.label}</Text>
+                <Text
+                  style={{
+                    color: dueDraft === p.date ? colors.softText : colors.text,
+                  }}
+                >
+                  {p.label}
+                </Text>
               </Pressable>
             ))}
           </View>
@@ -1725,7 +2084,7 @@ function SettingsModal({
               },
             ]}
           >
-            <Text style={{ color: accent, fontWeight: "800" }}>
+            <Text style={{ color: colors.softText, fontWeight: "800" }}>
               {generatingPlan
                 ? tr(lang, "aiThinking")
                 : `✨ ${copy.updateGoalBtn}`}
@@ -1734,22 +2093,28 @@ function SettingsModal({
 
           <Section title={tr(lang, "language")} colors={colors} />
           <View style={modalStyles.wrap}>
-            {LANGS.map((x) => (
-              <Pressable
-                key={x.code}
-                onPress={() => setLocal({ ...local, language: x.code })}
-                style={[
-                  modalStyles.choice,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor:
-                      x.code === local.language ? colors.soft : colors.card,
-                  },
-                ]}
-              >
-                <Text style={{ color: colors.text }}>{x.native}</Text>
-              </Pressable>
-            ))}
+            {LANGS.map((x) => {
+              const active = x.code === local.language;
+              return (
+                <Pressable
+                  key={x.code}
+                  onPress={() => setLocal({ ...local, language: x.code })}
+                  style={[
+                    modalStyles.choice,
+                    {
+                      borderColor: active ? accent : colors.border,
+                      backgroundColor: active ? colors.soft : colors.card,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{ color: active ? colors.softText : colors.text }}
+                  >
+                    {x.native}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           <Section title={tr(lang, "appearance")} colors={colors} />
@@ -1760,22 +2125,28 @@ function SettingsModal({
                 ["light", tr(lang, "light")],
                 ["dark", tr(lang, "dark")],
               ] as const
-            ).map(([k, label]) => (
-              <Pressable
-                key={k}
-                onPress={() => setLocal({ ...local, themeMode: k })}
-                style={[
-                  modalStyles.choice,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor:
-                      local.themeMode === k ? colors.soft : colors.card,
-                  },
-                ]}
-              >
-                <Text style={{ color: colors.text }}>{label}</Text>
-              </Pressable>
-            ))}
+            ).map(([k, label]) => {
+              const active = local.themeMode === k;
+              return (
+                <Pressable
+                  key={k}
+                  onPress={() => setLocal({ ...local, themeMode: k })}
+                  style={[
+                    modalStyles.choice,
+                    {
+                      borderColor: active ? accent : colors.border,
+                      backgroundColor: active ? colors.soft : colors.card,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{ color: active ? colors.softText : colors.text }}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           <Section title={tr(lang, "accent")} colors={colors} />
@@ -1818,7 +2189,10 @@ function SettingsModal({
               style={[
                 modalStyles.choice,
                 {
-                  borderColor: colors.border,
+                  borderColor:
+                    local.reminderMode === "notification"
+                      ? accent
+                      : colors.border,
                   backgroundColor:
                     local.reminderMode === "notification"
                       ? colors.soft
@@ -1826,7 +2200,14 @@ function SettingsModal({
                 },
               ]}
             >
-              <Text style={{ color: colors.text }}>
+              <Text
+                style={{
+                  color:
+                    local.reminderMode === "notification"
+                      ? colors.softText
+                      : colors.text,
+                }}
+              >
                 {tr(lang, "notificationMode")}
               </Text>
             </Pressable>
@@ -1835,13 +2216,23 @@ function SettingsModal({
               style={[
                 modalStyles.choice,
                 {
-                  borderColor: colors.border,
+                  borderColor:
+                    local.reminderMode === "voice" ? accent : colors.border,
                   backgroundColor:
                     local.reminderMode === "voice" ? colors.soft : colors.card,
                 },
               ]}
             >
-              <Text style={{ color: colors.text }}>{tr(lang, "voiceMode")}</Text>
+              <Text
+                style={{
+                  color:
+                    local.reminderMode === "voice"
+                      ? colors.softText
+                      : colors.text,
+                }}
+              >
+                {tr(lang, "voiceMode")}
+              </Text>
             </Pressable>
           </View>
           {local.reminderMode === "voice" && (
@@ -1895,13 +2286,23 @@ function SettingsModal({
                     style={[
                       modalStyles.choice,
                       {
-                        borderColor: colors.border,
+                        borderColor:
+                          local.returnTime === tm ? accent : colors.border,
                         backgroundColor:
                           local.returnTime === tm ? colors.soft : colors.card,
                       },
                     ]}
                   >
-                    <Text style={{ color: colors.text }}>{tm}</Text>
+                    <Text
+                      style={{
+                        color:
+                          local.returnTime === tm
+                            ? colors.softText
+                            : colors.text,
+                      }}
+                    >
+                      {tm}
+                    </Text>
                   </Pressable>
                 ))}
               </View>
@@ -2224,7 +2625,14 @@ function Study({
                   </Text>
                   <Text style={styles.small}>{open ? "▲" : "▼"}</Text>
                 </View>
-                <Text style={styles.taskTitle}>{c.q}</Text>
+                <Text
+                  style={[
+                    styles.taskTitle,
+                    { color: open ? colors.softText : colors.text },
+                  ]}
+                >
+                  {c.q}
+                </Text>
                 {open && (
                   <View
                     style={[
@@ -2232,7 +2640,9 @@ function Study({
                       { borderTopColor: colors.border },
                     ]}
                   >
-                    <Text style={styles.text}>{c.a}</Text>
+                    <Text style={[styles.text, { color: colors.softText }]}>
+                      {c.a}
+                    </Text>
                   </View>
                 )}
               </Pressable>
@@ -2268,17 +2678,6 @@ function Stats({
     { label: tr(lang, "level"), value: `${s.level ?? 1}/10` },
     { label: tr(lang, "streak"), value: `${s.streak}` },
     { label: copy.focusedMin, value: `${s.focusMinutes ?? 0}` },
-  ];
-
-  const badges = [
-    { icon: "⚡", title: "First Step", unlocked: totalDone >= 1 },
-    { icon: "🔥", title: "3-Day Streak", unlocked: s.streak >= 3 },
-    {
-      icon: "🎯",
-      title: "Focus Master",
-      unlocked: (s.focusMinutes ?? 0) >= 50,
-    },
-    { icon: "🏆", title: "Iron Will 100 XP", unlocked: s.xp >= 100 },
   ];
 
   return (
@@ -2331,42 +2730,18 @@ function Stats({
                 styles.answer,
                 {
                   backgroundColor: colors.soft,
+                  borderWidth: 1,
+                  borderColor: colors.border,
                   marginTop: i === 0 ? 0 : 8,
                 },
               ]}
             >
-              <Text style={styles.text}>🪞 {line}</Text>
+              <Text style={[styles.text, { color: colors.softText }]}>
+                🪞 {line}
+              </Text>
             </View>
           ))
         )}
-      </Card>
-
-      <Card title={copy.achievements} styles={styles}>
-        <View style={styles.badgeGrid}>
-          {badges.map((b) => (
-            <View
-              key={b.title}
-              style={[
-                styles.achievementPill,
-                {
-                  borderColor: b.unlocked ? accent : colors.border,
-                  backgroundColor: b.unlocked ? colors.soft : colors.input,
-                  opacity: b.unlocked ? 1 : 0.45,
-                },
-              ]}
-            >
-              <Text style={{ fontSize: 18 }}>{b.icon}</Text>
-              <Text
-                style={[
-                  styles.metaPillText,
-                  { color: b.unlocked ? accent : colors.muted },
-                ]}
-              >
-                {b.title}
-              </Text>
-            </View>
-          ))}
-        </View>
       </Card>
 
       <Card title={tr(lang, "mainDifference")} styles={styles}>
@@ -2441,7 +2816,7 @@ function Nav({
       onPress={onPress}
       style={[styles.navItem, active && { backgroundColor: accent }]}
     >
-      <Text style={{ fontSize: 14, marginBottom: 2 }}>{icon}</Text>
+      <Text style={{ fontSize: 13, marginBottom: 2 }}>{icon}</Text>
       <Text
         numberOfLines={1}
         style={[styles.navText, active && styles.navTextOn]}
@@ -2641,7 +3016,7 @@ export function makeStyles(c: AppColors, accent: string) {
     },
     presetChip: {
       paddingHorizontal: 12,
-      paddingVertical: 6,
+      paddingVertical: 7,
       borderRadius: 999,
       borderWidth: 1,
     },
@@ -2755,15 +3130,15 @@ export function makeStyles(c: AppColors, accent: string) {
     },
     nav: {
       position: "absolute",
-      left: 14,
-      right: 14,
+      left: 12,
+      right: 12,
       bottom: 14,
       borderRadius: 22,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.card,
       flexDirection: "row",
-      padding: 6,
+      padding: 5,
       shadowColor: "#000",
       shadowOffset: { width: 0, height: 8 },
       shadowOpacity: 0.1,
@@ -2773,18 +3148,18 @@ export function makeStyles(c: AppColors, accent: string) {
     navItem: {
       flex: 1,
       paddingVertical: 8,
-      paddingHorizontal: 4,
+      paddingHorizontal: 2,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: 16,
     },
     navText: {
-      fontSize: 11,
+      fontSize: 10,
       fontWeight: "600",
       color: c.muted,
     },
     navTextOn: {
-      fontSize: 11,
+      fontSize: 10,
       color: c.onAccent,
       fontWeight: "800",
     },
@@ -2838,18 +3213,28 @@ export function makeStyles(c: AppColors, accent: string) {
       fontVariant: ["tabular-nums"],
     },
     badgeGrid: {
-      flexDirection: "row",
-      flexWrap: "wrap",
       gap: 8,
     },
-    achievementPill: {
+    achievementCard: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      borderRadius: 14,
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 16,
       borderWidth: 1,
+    },
+    profileTop: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    avatarBox: {
+      width: 54,
+      height: 54,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
     },
   });
 }
