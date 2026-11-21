@@ -1,4 +1,4 @@
-export type ThemeMode = "light" | "dark" | "system";
+export type ThemeMode = "system" | "light" | "dark";
 
 export type Palette = {
   bg: string;
@@ -8,64 +8,76 @@ export type Palette = {
   border: string;
   input: string;
   hero: string;
-  heroSub: string;
-  track: string;
   soft: string;
-  accent: string;
-  onAccent: string;
 };
 
-export function hslToHex(h: number, s = 82, l = 50) {
-  const c = (1 - Math.abs((2 * l) / 100 - 1)) * (s / 100);
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l / 100 - c / 2;
-  let r = 0,
-    g = 0,
-    b = 0;
-  if (h < 60) [r, g, b] = [c, x, 0];
-  else if (h < 120) [r, g, b] = [x, c, 0];
-  else if (h < 180) [r, g, b] = [0, c, x];
-  else if (h < 240) [r, g, b] = [0, x, c];
-  else if (h < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  return `#${[r, g, b]
-    .map((v) =>
-      Math.round((v + m) * 255)
-        .toString(16)
-        .padStart(2, "0")
-    )
-    .join("")}`;
+export function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const light = Math.max(0, Math.min(100, l)) / 100;
+
+  const c = (1 - Math.abs(2 * light - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = light - c / 2;
+
+  let r = 0;
+  let g = 0;
+  let b = 0;
+
+  if (hue < 60) {
+    r = c;
+    g = x;
+  } else if (hue < 120) {
+    r = x;
+    g = c;
+  } else if (hue < 180) {
+    g = c;
+    b = x;
+  } else if (hue < 240) {
+    g = x;
+    b = c;
+  } else if (hue < 300) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
+
+  const toHex = (v: number) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-export function mix(hex: string, amount: number) {
-  const n = hex.replace("#", "");
-  const r = parseInt(n.slice(0, 2), 16),
-    g = parseInt(n.slice(2, 4), 16),
-    b = parseInt(n.slice(4, 6), 16);
-  const target = amount < 0 ? 0 : 255;
-  const p = Math.abs(amount);
-  return `#${[r, g, b]
-    .map((v) =>
-      Math.round(v + (target - v) * p)
-        .toString(16)
-        .padStart(2, "0")
-    )
-    .join("")}`;
+function parseHex(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "").trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((ch) => ch + ch)
+          .join("")
+      : clean.padEnd(6, "0").slice(0, 6);
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function getPalette(dark: boolean, accent: string): Palette {
-  return {
-    bg: dark ? "#0c0a09" : "#f6f3ee",
-    card: dark ? "#1c1917" : "#ffffff",
-    text: dark ? "#fafaf9" : "#292524",
-    muted: dark ? "#a8a29e" : "#78716c",
-    border: dark ? "#292524" : "#e7e5e4",
-    input: dark ? "#171412" : "#fafaf9",
-    hero: dark ? "#141210" : "#1c1917",
-    heroSub: "#d6d3d1",
-    track: dark ? "#292524" : "#3f3a35",
-    soft: mix(accent, dark ? 0.78 : 0.9),
-    accent,
-    onAccent: "#ffffff",
-  };
+export function mix(
+  colorA: string,
+  weightTowardB = 0.5,
+  colorB = "#1c1917"
+): string {
+  const t = Math.max(0, Math.min(1, weightTowardB));
+  const [r1, g1, b1] = parseHex(colorA);
+  const [r2, g2, b2] = parseHex(colorB);
+
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const b = Math.round(b1 + (b2 - b1) * t);
+
+  const toHex = (v: number) => v.toString(16).padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
