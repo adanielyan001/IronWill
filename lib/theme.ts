@@ -11,6 +11,16 @@ export type Palette = {
   soft: string;
 };
 
+export type ThemeTokens = Palette & {
+  accent: string;
+  accentSoft: string;
+  success: string;
+  warning: string;
+  danger: string;
+  shadow: string;
+};
+
+/** Convert HSL values to a CSS/RN hex color. Inputs are clamped safely. */
 export function hslToHex(h: number, s: number, l: number): string {
   const hue = ((h % 360) + 360) % 360;
   const sat = Math.max(0, Math.min(100, s)) / 100;
@@ -61,10 +71,14 @@ function parseHex(hex: string): [number, number, number] {
           .map((ch) => ch + ch)
           .join("")
       : clean.padEnd(6, "0").slice(0, 6);
-  const num = parseInt(full, 16);
+
+  const num = Number.parseInt(full, 16);
+  if (!Number.isFinite(num)) return [0, 0, 0];
+
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
+/** Blend colorA toward colorB by weightTowardB (0 = A, 1 = B). */
 export function mix(
   colorA: string,
   weightTowardB = 0.5,
@@ -80,4 +94,62 @@ export function mix(
 
   const toHex = (v: number) => v.toString(16).padStart(2, "0");
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/** Relative luminance used for accessible foreground decisions. */
+export function luminance(hex: string): number {
+  const [r, g, b] = parseHex(hex).map((v) => v / 255);
+  const linear = (v: number) =>
+    v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** Pick a readable foreground for a dynamic accent. */
+export function contrastText(background: string): string {
+  return luminance(background) > 0.42 ? "#101828" : "#ffffff";
+}
+
+/** Produce the shared IronWill visual tokens from a single accent hue. */
+export function createThemeTokens(
+  accentHue: number,
+  dark: boolean
+): ThemeTokens {
+  const accent = hslToHex(accentHue, 82, 50);
+
+  if (dark) {
+    return {
+      bg: "#08090b",
+      card: "#111318",
+      text: "#f8fafc",
+      muted: "#98a2b3",
+      border: "#232832",
+      input: "#0d1015",
+      hero: "#0d1016",
+      soft: mix(accent, 0.84, "#0b0d12"),
+      accent,
+      accentSoft: mix(accent, 0.68, "#0b0d12"),
+      success: "#32d583",
+      warning: "#fdb022",
+      danger: "#f97066",
+      shadow: "rgba(0,0,0,0.35)",
+    };
+  }
+
+  return {
+    bg: "#f4f6f8",
+    card: "#ffffff",
+    text: "#111827",
+    muted: "#667085",
+    border: "#e4e7ec",
+    input: "#f8fafc",
+    hero: "#111827",
+    soft: mix(accent, 0.90, "#ffffff"),
+    accent,
+    accentSoft: mix(accent, 0.74, "#ffffff"),
+    success: "#12b76a",
+    warning: "#f79009",
+    danger: "#f04438",
+    shadow: "rgba(16,24,40,0.08)",
+  };
 }
