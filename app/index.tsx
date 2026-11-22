@@ -75,7 +75,7 @@ type AppColors = Palette & {
   softText: string;
 };
 
-type TabKey = "today" | "coach" | "study" | "stats" | "profile";
+type TabKey = "today" | "coach" | "study" | "profile";
 
 const KEY = "ironwill_state_v2";
 const SETTINGS_KEY = "ironwill_settings_v2";
@@ -248,6 +248,12 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     profileTitle: "Քո IronWill պրոֆիլը",
     nextLevelXp: "Մինչև հաջորդ մակարդակ",
     concentrationStats: "Կենտրոնացման վիճակագրություն",
+    momentum: "Թափը",
+    completion: "Կատարում",
+    quickFocus: "Ֆոկուս",
+    quickCoach: "AI Coach",
+    quickRecovery: "Վերականգնում",
+    nextAction: "Հաջորդ գործողությունը",
   },
   ru: {
     todayPlanTitle: "План и задачи на сегодня",
@@ -282,6 +288,12 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     profileTitle: "Твой профиль IronWill",
     nextLevelXp: "До следующего уровня",
     concentrationStats: "Статистика концентрации",
+    momentum: "Темп",
+    completion: "Выполнение",
+    quickFocus: "Фокус",
+    quickCoach: "AI Coach",
+    quickRecovery: "Восстановление",
+    nextAction: "Следующее действие",
   },
   en: {
     todayPlanTitle: "Today's AI Plan & Tasks",
@@ -316,6 +328,12 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     profileTitle: "Your IronWill Profile",
     nextLevelXp: "To next level",
     concentrationStats: "Concentration Statistics",
+    momentum: "Momentum",
+    completion: "Completion",
+    quickFocus: "Focus",
+    quickCoach: "AI Coach",
+    quickRecovery: "Recovery",
+    nextAction: "Next action",
   },
 };
 
@@ -606,18 +624,18 @@ export default function Home() {
   const accent = hslToHex(settings.accentHue, 82, 50);
 
   const colors: AppColors = {
-    bg: dark ? "#0c0a09" : "#f6f3ee",
-    card: dark ? "#1c1917" : "#ffffff",
-    text: dark ? "#fafaf9" : "#292524",
-    muted: dark ? "#a8a29e" : "#78716c",
-    border: dark ? "#292524" : "#e7e5e4",
-    input: dark ? "#171412" : "#fafaf9",
-    hero: dark ? "#141110" : "#1c1917",
-    soft: dark ? mix(accent, 0.86) : mix(accent, 0.88),
-    softText: dark ? "#fff7ed" : "#1c1917",
+    bg: dark ? "#08090b" : "#f4f6f8",
+    card: dark ? "#111318" : "#ffffff",
+    text: dark ? "#f8fafc" : "#111827",
+    muted: dark ? "#98a2b3" : "#667085",
+    border: dark ? "#232832" : "#e4e7ec",
+    input: dark ? "#0d1015" : "#f8fafc",
+    hero: dark ? "#0d1016" : "#111827",
+    soft: dark ? mix(accent, 0.84, "#0b0d12") : mix(accent, 0.90, "#ffffff"),
+    softText: dark ? "#f8fafc" : "#172033",
     onAccent: "#ffffff",
-    track: dark ? "#292524" : "#44403c",
-    glassBorder: dark ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)",
+    track: dark ? "#2b313c" : "#d0d5dd",
+    glassBorder: dark ? "rgba(255,255,255,0.10)" : "rgba(16,24,40,0.07)",
   };
 
   const styles = makeStyles(colors, accent);
@@ -818,20 +836,26 @@ export default function Home() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.brand}>
-            Iron<Text style={{ color: accent }}>Will</Text>
-          </Text>
-          <Text style={styles.muted}>
-            Lvl {s.level ?? 1} • {tr(lang, "todayShort")}
+        <View style={{ flex: 1 }}>
+          <View style={styles.brandRow}>
+            <View style={[styles.brandMark, { backgroundColor: accent }]}>
+              <Text style={styles.brandMarkText}>I</Text>
+            </View>
+            <Text style={styles.brand}>
+              Iron<Text style={{ color: accent }}>Will</Text>
+            </Text>
+          </View>
+          <Text style={styles.headerSubtitle}>
+            {tr(lang, "todayShort")} • Lvl {s.level ?? 1} • {s.streak} day streak
           </Text>
         </View>
         <View style={styles.headerRight}>
           <Pressable
             onPress={() => setTab("profile")}
-            style={[styles.badge, { backgroundColor: colors.soft }]}
+            style={[styles.xpBadge, { borderColor: colors.border, backgroundColor: colors.card }]}
           >
-            <Text style={[styles.badgeText, { color: accent }]}>{s.xp} XP</Text>
+            <Text style={[styles.xpBadgeValue, { color: accent }]}>{s.xp}</Text>
+            <Text style={styles.xpBadgeLabel}>XP</Text>
           </Pressable>
           <Pressable
             onPress={() => setSettingsOpen(true)}
@@ -840,7 +864,7 @@ export default function Home() {
               { borderColor: colors.border, backgroundColor: colors.card },
             ]}
           >
-            <Text style={{ fontSize: 19 }}>⚙️</Text>
+            <Text style={{ fontSize: 18 }}>⚙️</Text>
           </Pressable>
         </View>
       </View>
@@ -918,11 +942,61 @@ export default function Home() {
               </View>
             </FadeSlideIn>
 
-            <FadeSlideIn delay={70}>
+            <FadeSlideIn delay={45}>
+              <View style={styles.commandGrid}>
+                <View style={[styles.commandMetric, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <View style={[styles.commandIcon, { backgroundColor: colors.soft }]}>
+                    <Text style={{ fontSize: 16 }}>↗</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.commandLabel}>{copy.momentum}</Text>
+                    <Text style={[styles.commandValue, { color: accent }]}>{s.streak}d</Text>
+                  </View>
+                </View>
+                <View style={[styles.commandMetric, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <View style={[styles.commandIcon, { backgroundColor: colors.soft }]}>
+                    <Text style={{ fontSize: 16 }}>✓</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.commandLabel}>{copy.completion}</Text>
+                    <Text style={[styles.commandValue, { color: accent }]}>{pct}%</Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.quickActions}>
+                <Pressable
+                  onPress={() => setFocusLeft(focusLeft !== null ? null : 25 * 60)}
+                  disabled={loading}
+                  style={[styles.quickAction, { backgroundColor: colors.card, borderColor: colors.border }]}
+                >
+                  <Text style={styles.quickActionIcon}>◉</Text>
+                  <Text style={styles.quickActionText}>{copy.quickFocus}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setTab("coach")}
+                  style={[styles.quickAction, { backgroundColor: colors.card, borderColor: colors.border }]}
+                >
+                  <Text style={styles.quickActionIcon}>✦</Text>
+                  <Text style={styles.quickActionText}>{copy.quickCoach}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={runRecovery}
+                  disabled={loading || !hasUnfinished}
+                  style={[
+                    styles.quickAction,
+                    { backgroundColor: colors.card, borderColor: colors.border, opacity: hasUnfinished ? 1 : 0.45 },
+                  ]}
+                >
+                  <Text style={styles.quickActionIcon}>↺</Text>
+                  <Text style={styles.quickActionText}>{copy.quickRecovery}</Text>
+                </Pressable>
+              </View>
+
               <Card
-                title={`${copy.todayPlanTitle} • ${completed}/${todays.length}`}
-                styles={styles}
-              >
+                  title={`${copy.todayPlanTitle} • ${completed}/${todays.length}`}
+                  styles={styles}
+                >
                 {todays.length === 0 ? (
                   <Text style={styles.muted}>{tr(lang, "noTasks")}</Text>
                 ) : (
@@ -1219,19 +1293,6 @@ export default function Home() {
           </FadeSlideIn>
         )}
 
-        {tab === "stats" && (
-          <FadeSlideIn>
-            <Stats
-              s={s}
-              pct={pct}
-              lang={lang}
-              styles={styles}
-              colors={colors}
-              accent={accent}
-            />
-          </FadeSlideIn>
-        )}
-
         {tab === "profile" && (
           <FadeSlideIn>
             <ProfileScreen
@@ -1273,14 +1334,6 @@ export default function Home() {
           label={tr(lang, "study")}
           active={tab === "study"}
           onPress={() => setTab("study")}
-          styles={styles}
-          accent={accent}
-        />
-        <Nav
-          icon="📊"
-          label={tr(lang, "stats")}
-          active={tab === "stats"}
-          onPress={() => setTab("stats")}
           styles={styles}
           accent={accent}
         />
@@ -1530,6 +1583,21 @@ function ProfileScreen({
           ))}
         </View>
       </Card>
+
+      <Stats
+        s={s}
+        pct={s.tasks.filter((t) => t.date === today()).length
+          ? Math.round(
+              (s.tasks.filter((t) => t.date === today() && t.done).length /
+                s.tasks.filter((t) => t.date === today()).length) *
+                100
+            )
+          : 0}
+        lang={lang}
+        styles={styles}
+        colors={colors}
+        accent={accent}
+      />
     </>
   );
 }
@@ -2006,7 +2074,22 @@ function SettingsModal({
             <Text style={{ fontSize: 28, color: colors.muted }}>×</Text>
           </Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        <ScrollView
+          contentContainerStyle={modalStyles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={[modalStyles.settingsHero, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={[modalStyles.settingsHeroIcon, { backgroundColor: colors.soft }]}>
+              <Text style={{ fontSize: 22 }}>⚙️</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[modalStyles.settingsHeroTitle, { color: colors.text }]}>IronWill Control Center</Text>
+              <Text style={[modalStyles.settingsHeroText, { color: colors.muted }]}>
+                {tr(lang, "appearance")} • {tr(lang, "language")} • {tr(lang, "reminders")}
+              </Text>
+            </View>
+          </View>
+
           <Section title={tr(lang, "goalDeadline")} colors={colors} />
           <TextInput
             value={goalDraft}
@@ -2362,7 +2445,10 @@ function SettingsModal({
 
 function Section({ title, colors }: { title: string; colors: AppColors }) {
   return (
-    <Text style={[modalStyles.section, { color: colors.text }]}>{title}</Text>
+    <View style={modalStyles.sectionRow}>
+      <View style={[modalStyles.sectionDot, { backgroundColor: colors.text }]} />
+      <Text style={[modalStyles.section, { color: colors.text }]}>{title}</Text>
+    </View>
   );
 }
 
@@ -2415,44 +2501,50 @@ function HueSlider({
   onChange: (v: number) => void;
 }) {
   const width = useRef(1);
+  const startValue = useRef(value);
+
+  useEffect(() => {
+    startValue.current = value;
+  }, [value]);
+
+  const setFromX = (x: number) => {
+    const next = Math.max(0, Math.min(360, (x / Math.max(1, width.current)) * 360));
+    onChange(Math.round(next));
+  };
+
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-      onPanResponderMove: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        Math.abs(gesture.dx) > Math.abs(gesture.dy) + 2,
+      onPanResponderGrant: (e) => {
+        startValue.current = value;
+        setFromX(e.nativeEvent.locationX);
+      },
+      onPanResponderMove: (_, gesture) => {
+        const startPx = (startValue.current / 360) * width.current;
+        setFromX(startPx + gesture.dx);
+      },
     })
   ).current;
 
   return (
-    <View style={{ justifyContent: "center", marginVertical: 12 }}>
+    <View style={modalStyles.hueWrap}>
       <View
         onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
         {...pan.panHandlers}
-        style={[modalStyles.hueTrack, { marginVertical: 0 }]}
+        style={modalStyles.hueTrack}
       >
-        {Array.from({ length: 12 }).map((_, i) => (
+        {Array.from({ length: 24 }).map((_, i) => (
           <View
             key={i}
             style={{
               position: "absolute",
-              left: `${(i / 12) * 100}%`,
-              width: `${100 / 12 + 0.5}%`,
+              left: `${(i / 24) * 100}%`,
+              width: `${100 / 24 + 0.5}%`,
               top: 0,
               bottom: 0,
-              backgroundColor: hslToHex(i * 30, 82, 50),
+              backgroundColor: hslToHex(i * 15, 82, 50),
             }}
           />
         ))}
@@ -2462,7 +2554,6 @@ function HueSlider({
         style={[
           modalStyles.hueThumb,
           {
-            top: -2,
             left: `${(value / 360) * 100}%`,
             backgroundColor: hslToHex(value, 82, 50),
           },
@@ -2744,9 +2835,6 @@ function Stats({
         )}
       </Card>
 
-      <Card title={tr(lang, "mainDifference")} styles={styles}>
-        <Text style={styles.text}>{tr(lang, "mainDifferenceText")}</Text>
-      </Card>
     </>
   );
 }
@@ -2834,8 +2922,9 @@ export function makeStyles(c: AppColors, accent: string) {
       backgroundColor: c.bg,
     },
     content: {
-      padding: 16,
-      paddingBottom: 112,
+      paddingHorizontal: 16,
+      paddingTop: 6,
+      paddingBottom: 126,
     },
     header: {
       paddingHorizontal: 16,
@@ -2850,11 +2939,118 @@ export function makeStyles(c: AppColors, accent: string) {
       alignItems: "center",
       gap: 8,
     },
+    brandRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 9,
+    },
+    brandMark: {
+      width: 28,
+      height: 28,
+      borderRadius: 9,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    brandMarkText: {
+      color: "#ffffff",
+      fontWeight: "900",
+      fontSize: 15,
+    },
+    headerSubtitle: {
+      color: c.muted,
+      fontSize: 12,
+      marginTop: 4,
+      fontWeight: "600",
+    },
+    xpBadge: {
+      minWidth: 54,
+      paddingHorizontal: 9,
+      paddingVertical: 7,
+      borderRadius: 14,
+      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    xpBadgeValue: {
+      fontSize: 14,
+      fontWeight: "900",
+      lineHeight: 16,
+      fontVariant: ["tabular-nums"],
+    },
+    xpBadgeLabel: {
+      color: c.muted,
+      fontSize: 9,
+      fontWeight: "800",
+      letterSpacing: 0.8,
+    },
+    commandGrid: {
+      flexDirection: "row",
+      gap: 10,
+      marginTop: 12,
+    },
+    commandMetric: {
+      flex: 1,
+      minHeight: 72,
+      borderRadius: 18,
+      borderWidth: 1,
+      padding: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    commandIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 11,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    commandLabel: {
+      color: c.muted,
+      fontSize: 11,
+      fontWeight: "700",
+      textTransform: "uppercase",
+      letterSpacing: 0.6,
+    },
+    commandValue: {
+      fontSize: 20,
+      fontWeight: "900",
+      marginTop: 2,
+      fontVariant: ["tabular-nums"],
+    },
+    quickActions: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 10,
+      marginBottom: 4,
+    },
+    quickAction: {
+      flex: 1,
+      minHeight: 62,
+      borderRadius: 17,
+      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 6,
+      paddingVertical: 8,
+    },
+    quickActionIcon: {
+      color: accent,
+      fontSize: 17,
+      fontWeight: "900",
+      marginBottom: 3,
+    },
+    quickActionText: {
+      color: c.text,
+      fontSize: 10,
+      fontWeight: "800",
+      textAlign: "center",
+    },
     brand: {
-      fontSize: 30,
+      fontSize: 27,
       fontWeight: "900",
       color: c.text,
-      letterSpacing: -0.6,
+      letterSpacing: -0.9,
     },
     muted: {
       color: c.muted,
@@ -3357,11 +3553,56 @@ const modalStyles = StyleSheet.create({
     fontSize: 24,
     fontWeight: "900",
   },
-  section: {
-    fontSize: 17,
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 54,
+  },
+  settingsHero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  settingsHeroIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  settingsHeroTitle: {
+    fontSize: 16,
     fontWeight: "900",
-    marginTop: 18,
+  },
+  settingsHeroText: {
+    fontSize: 12,
+    marginTop: 3,
+  },
+  sectionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 20,
     marginBottom: 10,
+  },
+  sectionDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  section: {
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 0.2,
   },
   hint: {
     fontSize: 13,
@@ -3374,10 +3615,12 @@ const modalStyles = StyleSheet.create({
     gap: 8,
   },
   choice: {
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    borderRadius: 14,
     borderWidth: 1,
+    minHeight: 44,
+    justifyContent: "center",
   },
   label: {
     fontSize: 14,
@@ -3430,23 +3673,35 @@ const modalStyles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 10,
   },
+  hueWrap: {
+    height: 42,
+    justifyContent: "center",
+    marginVertical: 6,
+    paddingHorizontal: 4,
+  },
   hueTrack: {
-    height: 22,
-    borderRadius: 11,
-    marginVertical: 12,
+    height: 24,
+    borderRadius: 12,
     overflow: "hidden",
     backgroundColor: "red",
     position: "relative",
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.08)",
   },
   hueThumb: {
     position: "absolute",
-    top: -2,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    top: 7,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     borderWidth: 3,
     borderColor: "#fff",
-    marginLeft: -13,
+    marginLeft: -15,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 4,
   },
   miniTrack: {
     height: 8,
