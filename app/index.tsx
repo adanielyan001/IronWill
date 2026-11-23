@@ -3,6 +3,7 @@ import {
   Alert,
   Animated,
   Easing,
+  Keyboard,
   Modal,
   PanResponder,
   Pressable,
@@ -21,6 +22,7 @@ import { ai } from "../lib/ai";
 import { detectLanguage, LANGS, Lang, tr } from "../lib/i18n";
 import { AppColors, contrastText, createThemeTokens, hslToHex, makeStyles } from "../lib/theme";
 import { Settings, scheduleKeys, screenCopy } from "../lib/home";
+import { ScheduleField, ScheduleKey, SchedulePicker } from "../components/home/SchedulePicker";
 import { TaskQuiz } from "../components/home/TaskQuiz";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
 
@@ -2022,6 +2024,8 @@ function SettingsModal({
   colors: AppColors;
   accent: string;
 }) {
+  const [editing, setEditing] = useState<ScheduleKey | null>(null);
+  const [sliding, setSliding] = useState(false);
   const [local, setLocal] = useState(settings);
   const [goalDraft, setGoalDraft] = useState(currentGoal);
   const [dueDraft, setDueDraft] = useState(currentDue);
@@ -2076,7 +2080,8 @@ function SettingsModal({
   };
 
   return (
-    <Modal visible={open} animationType="slide" presentationStyle="pageSheet">
+    <Modal visible={open} animationType="slide" presentationStyle="pageSheet"
+      onRequestClose={() => editing ? setEditing(null) : onClose()}>
       <SafeAreaView style={[{ flex: 1, backgroundColor: colors.bg }]}>
         <View style={modalStyles.head}>
           <Text style={[modalStyles.title, { color: colors.text }]}>
@@ -2087,6 +2092,9 @@ function SettingsModal({
           </Pressable>
         </View>
         <ScrollView
+          scrollEnabled={!sliding && !editing}
+          importantForAccessibility={editing ? "no-hide-descendants" : "auto"}
+          accessibilityElementsHidden={!!editing}
           contentContainerStyle={modalStyles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
@@ -2104,23 +2112,9 @@ function SettingsModal({
 
           <Section title={screenCopy[lang].schedule} colors={colors} />
           {scheduleKeys.map((key) => (
-            <TextInput
-              key={key}
-              accessibilityLabel={screenCopy[lang][key]}
-              placeholder={screenCopy[lang][key]}
-              placeholderTextColor={colors.muted}
-              value={local.schedule[key] || ""}
-              onChangeText={(value) =>
-                setLocal((previous) => ({
-                  ...previous,
-                  schedule: { ...previous.schedule, [key]: value },
-                }))
-              }
-              style={[modalStyles.input, {
-                color: colors.text,
-                borderColor: colors.border,
-                backgroundColor: colors.input,
-              }]}
+            <ScheduleField key={key} label={screenCopy[lang][key]} lang={lang}
+              colors={colors} value={local.schedule[key] || ""}
+              onPress={() => { Keyboard.dismiss(); setEditing(key); }}
             />
           ))}
 
@@ -2272,7 +2266,9 @@ function SettingsModal({
           </Text>
           <HueSlider
             value={local.accentHue}
-            onChange={(v) => setLocal({ ...local, accentHue: v })}
+            label={tr(lang, "accent")}
+            onSliding={setSliding}
+            onChange={(accentHue) => setLocal(previous => ({ ...previous, accentHue }))}
           />
           <View
             style={[
@@ -2472,6 +2468,13 @@ function SettingsModal({
             </Text>
           </Pressable>
         </ScrollView>
+        {editing && <SchedulePicker key={editing} name={editing} value={local.schedule[editing] || ""}
+          lang={lang} colors={colors} accent={accent} onClose={() => setEditing(null)}
+          onApply={(value) => {
+            setLocal(previous => ({ ...previous, schedule: { ...previous.schedule, [editing]: value } }));
+            setEditing(null);
+          }}
+        />}
       </SafeAreaView>
     </Modal>
   );
@@ -2527,48 +2530,37 @@ function Toggle({
   );
 }
 
-function HueSlider({
-  value,
-  onChange,
-}: {
+function HueSlider({ value, onChange, onSliding, label }: {
   value: number;
-  onChange: (v: number) => void;
+  onChange: (value: number) => void;
+  onSliding: (active: boolean) => void;
+  label: string;
 }) {
-  const width = useRef(1);
-  const startValue = useRef(value);
-
-  useEffect(() => {
-    startValue.current = value;
-  }, [value]);
-
-  const setFromX = (x: number) => {
-    const next = Math.max(0, Math.min(360, (x / Math.max(1, width.current)) * 360));
-    onChange(Math.round(next));
-  };
-
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gesture) =>
-        Math.abs(gesture.dx) > Math.abs(gesture.dy) + 2,
-      onPanResponderGrant: (e) => {
-        startValue.current = value;
-        setFromX(e.nativeEvent.locationX);
-      },
-      onPanResponderMove: (_, gesture) => {
-        const startPx = (startValue.current / 360) * width.current;
-        setFromX(startPx + gesture.dx);
-      },
-    })
-  ).current;
+  const [width, setWidth] = useState(0);
+  const origin = useRef(0);
+  const inset = 15;
+  const travel = Math.max(1, width - 2 * inset);
+  const setFromX = (x: number) => onChange(Math.round(360 * Math.max(0, Math.min(1, (x - inset) / travel))));
 
   return (
-    <View style={modalStyles.hueWrap}>
-      <View
-        onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
-        {...pan.panHandlers}
-        style={modalStyles.hueTrack}
-      >
+    <View style={modalStyles.hueWrap}
+      accessible accessibilityRole="adjustable" accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: 360, now: value }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={({ nativeEvent }) => onChange(Math.max(0, Math.min(360, value + (nativeEvent.actionName === "increment" ? 5 : -5))))}
+      onLayout={e => setWidth(e.nativeEvent.layout.width)}
+      onStartShouldSetResponder={() => width > 0}
+      onResponderGrant={({ nativeEvent }) => {
+        origin.current = nativeEvent.pageX - nativeEvent.locationX;
+        onSliding(true);
+        setFromX(nativeEvent.locationX);
+      }}
+      onResponderMove={({ nativeEvent }) => setFromX(nativeEvent.pageX - origin.current)}
+      onResponderRelease={() => onSliding(false)}
+      onResponderTerminate={() => onSliding(false)}
+      onResponderTerminationRequest={() => false}
+    >
+      <View pointerEvents="none" style={modalStyles.hueTrack}>
         {Array.from({ length: 24 }).map((_, i) => (
           <View
             key={i}
@@ -2588,7 +2580,7 @@ function HueSlider({
         style={[
           modalStyles.hueThumb,
           {
-            left: `${(value / 360) * 100}%`,
+            left: inset + (value / 360) * travel,
             backgroundColor: hslToHex(value, 82, 50),
           },
         ]}
@@ -3188,10 +3180,10 @@ const modalStyles = StyleSheet.create({
     marginTop: 10,
   },
   hueWrap: {
-    height: 42,
+    height: 44,
     justifyContent: "center",
     marginVertical: 6,
-    paddingHorizontal: 4,
+    paddingHorizontal: 15,
   },
   hueTrack: {
     height: 24,
