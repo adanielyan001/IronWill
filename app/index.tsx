@@ -18,12 +18,16 @@ import {
 import * as Notifications from "expo-notifications";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { StudyTab as Study } from "../components/home/StudyTab";
 import { ai } from "../lib/ai";
 import { detectLanguage, LANGS, Lang, tr } from "../lib/i18n";
 import { AppColors, contrastText, createThemeTokens, hslToHex, makeStyles } from "../lib/theme";
 import { Settings, scheduleKeys, screenCopy } from "../lib/home";
 import { ScheduleField, ScheduleKey, SchedulePicker } from "../components/home/SchedulePicker";
 import { TaskQuiz } from "../components/home/TaskQuiz";
+import { QuickSessionCard, quickProgress } from "../components/home/QuickSessionCard";
+import { DailyEnergyPrompt } from "../components/home/DailyEnergyPrompt";
+import { finishQuickStep, type QuickSession } from "../lib/quickSession";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
 
 export type Task = {
@@ -34,6 +38,7 @@ export type Task = {
   done: boolean;
   date: string;
   quiz?: { q: string; a: string }[];
+  quickSteps?: number;
 };
 
 export type ChallengeState = {
@@ -55,6 +60,7 @@ export type State = {
   energy?: number;
   focusMinutes?: number;
   focusSessions?: number;
+  quickSession?: QuickSession;
   challenge: ChallengeState;
 };
 
@@ -579,9 +585,17 @@ export default function Home() {
 
   const update = async (next: State) => {
     const withLevel = { ...next, level: calcLevel(next.xp) };
+    if (withLevel.quickSession && !withLevel.tasks.some(t => t.id === withLevel.quickSession?.taskId && !t.done)) {
+      delete withLevel.quickSession;
+    }
     setS(withLevel);
     await saveState(withLevel);
   };
+
+  function selectEnergy(level: number) {
+    setEnergy(level);
+    void update({ ...s, energy: level });
+  }
 
   useEffect(() => {
     if (focusLeft === null) return;
@@ -1010,6 +1024,17 @@ export default function Home() {
               </Card>
             </FadeSlideIn>
 
+            <QuickSessionCard
+              tasks={todays}
+              activeTask={s.tasks.find(task => task.id === s.quickSession?.taskId && !task.done)}
+              session={s.quickSession}
+              lang={lang} styles={styles} accent={accent} busy={loading}
+              onStart={session => { if (!s.quickSession) void update({ ...s, quickSession: session }); }}
+              onEnd={completed => {
+                if (!s.quickSession) return;
+                void update({ ...s, quickSession: undefined, tasks: completed ? finishQuickStep(s.tasks, s.quickSession) : s.tasks });
+              }}
+            />
             <FadeSlideIn delay={140}>
               <Card title={tr(lang, "energy")} styles={styles}>
                 <View style={styles.row}>
@@ -1018,10 +1043,7 @@ export default function Home() {
                     return (
                       <Pressable
                         key={n}
-                        onPress={async () => {
-                          setEnergy(n);
-                          await update({ ...s, energy: n });
-                        }}
+                        onPress={() => selectEnergy(n)}
                         style={[
                           styles.energy,
                           active && {
@@ -1369,6 +1391,13 @@ export default function Home() {
         </View>
       </Modal>
 
+      <DailyEnergyPrompt
+        enabled={loaded && !onboardingOpen && !settingsOpen && !recoveryOpen && !loading}
+        lang={lang}
+        styles={styles}
+        onSelect={selectEnergy}
+      />
+
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -1679,6 +1708,7 @@ function TaskRow({
           <Text style={[styles.taskTitle, task.done && styles.done]}>
             {task.title}
           </Text>
+          {!!task.quickSteps && <Text style={styles.microLabel}>{quickProgress(lang, task.quickSteps)}</Text>}
           <View style={styles.taskMetaRow}>
             <View style={styles.metaPill}>
               <Text style={styles.metaPillText}>🕒 {task.time}</Text>
@@ -2650,124 +2680,6 @@ function MiniSlider({
         ]}
       />
     </View>
-  );
-}
-
-function Study({
-  lang,
-  styles,
-  colors,
-  accent,
-}: {
-  lang: Lang;
-  styles: ReturnType<typeof makeStyles>;
-  colors: AppColors;
-  accent: string;
-}) {
-  const [text, setText] = useState("");
-  const [cards, setCards] = useState<{ q: string; a: string }[]>([]);
-  const [revealed, setRevealed] = useState<Record<number, boolean>>({});
-  const [busy, setBusy] = useState(false);
-
-  const toggleCard = (i: number) =>
-    setRevealed((prev) => ({ ...prev, [i]: !prev[i] }));
-
-  const revealedCount = Object.values(revealed).filter(Boolean).length;
-
-  return (
-    <>
-      <Card title={tr(lang, "studyTitle")} styles={styles}>
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          multiline
-          placeholder={tr(lang, "studyPlaceholder")}
-          placeholderTextColor={colors.muted}
-          style={[
-            styles.input,
-            {
-              height: 140,
-              textAlignVertical: "top",
-              color: colors.text,
-              borderColor: colors.border,
-              backgroundColor: colors.input,
-            },
-          ]}
-        />
-        <Button
-          title={busy ? tr(lang, "aiCards") : tr(lang, "flashcards")}
-          disabled={busy || !text.trim()}
-          onPress={async () => {
-            setBusy(true);
-            try {
-              const r = await ai("study", {
-                text: text.slice(0, 12000),
-                language: lang,
-              });
-              setCards(r.cards || []);
-              setRevealed({});
-            } catch (e: any) {
-              Alert.alert("AI", e?.message || tr(lang, "aiError"));
-            } finally {
-              setBusy(false);
-            }
-          }}
-          styles={styles}
-          accent={accent}
-        />
-      </Card>
-
-      {cards.length > 0 && (
-        <Card
-          title={`Flashcards • ${revealedCount}/${cards.length}`}
-          styles={styles}
-        >
-          {cards.map((c, i) => {
-            const open = !!revealed[i];
-            return (
-              <Pressable
-                key={i}
-                onPress={() => toggleCard(i)}
-                style={[
-                  styles.flashcard,
-                  {
-                    borderColor: open ? accent : colors.border,
-                    backgroundColor: open ? colors.soft : colors.input,
-                  },
-                ]}
-              >
-                <View style={styles.flashHead}>
-                  <Text style={[styles.flashBadge, { color: accent }]}>
-                    #{i + 1}
-                  </Text>
-                  <Text style={styles.small}>{open ? "▲" : "▼"}</Text>
-                </View>
-                <Text
-                  style={[
-                    styles.taskTitle,
-                    { color: open ? colors.softText : colors.text },
-                  ]}
-                >
-                  {c.q}
-                </Text>
-                {open && (
-                  <View
-                    style={[
-                      styles.flashAnswer,
-                      { borderTopColor: colors.border },
-                    ]}
-                  >
-                    <Text style={[styles.text, { color: colors.softText }]}>
-                      {c.a}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
-            );
-          })}
-        </Card>
-      )}
-    </>
   );
 }
 
