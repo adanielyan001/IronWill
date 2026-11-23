@@ -52,6 +52,7 @@ app.post("/ai", async (req, res) => {
 Создай план только на СЕГОДНЯ.
 Цель: ${payload.goal}
 Дедлайн: ${payload.due}
+Учитывай расписание: ${JSON.stringify(payload.schedule || {})}
 Уровень: ${payload.level}/10
 Сложность: ${payload.difficulty}/5
 Энергия сегодня: ${payload.energy}/5
@@ -65,7 +66,8 @@ app.post("/ai", async (req, res) => {
 Язык ответа: ${payload.language || "ru"}.
 Пользователь сорвал день. Перепиши только невыполненные задачи в микрошаги до 5 минут.
 Верни строго JSON вида {"tasks":[{"id":"ID из входа","title":"новый микрошаг"}]}.
-Задачи: ${JSON.stringify(payload.tasks)}`;
+Задачи: ${JSON.stringify(payload.tasks)}
+Адаптируй задачи с учётом причины срыва: ${JSON.stringify(payload.reason || "")}`;
       return res.json(await askGemini(prompt, { json: true }));
     }
 
