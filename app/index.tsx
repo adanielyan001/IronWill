@@ -18,6 +18,7 @@ import {
 import * as Notifications from "expo-notifications";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StudyTab as Study } from "../components/home/StudyTab";
 import { ai } from "../lib/ai";
 import { detectLanguage, LANGS, Lang, tr } from "../lib/i18n";
@@ -29,6 +30,8 @@ import { QuickSessionCard, quickProgress } from "../components/home/QuickSession
 import { DailyEnergyPrompt } from "../components/home/DailyEnergyPrompt";
 import { finishQuickStep, type QuickSession } from "../lib/quickSession";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
+import { RouteMapScreen } from "../modules/route/mobile";
+import { mockItinerary } from "../modules/route/mobile/mockItinerary";
 
 export type Task = {
   id: string;
@@ -210,21 +213,17 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     backStep: "Հետ",
     startJourney: "Ստեղծել AI պլանը և սկսել",
     onboardingGoalTitle: "Քո գլխավոր նպատակը և ժամկետը",
-    onboardingGoalSub:
-      "Գրիր ինչի ես ուզում հասնել, և AI-ն կկազմի այսօրվա քայլերի պլանը։",
-    changeGoalInSettings:
-      "Նպատակը և ժամկետը կարող ես փոխել Կարգավորումներում (⚙️)։",
+    onboardingGoalSub: "Գրիր ինչի ես ուզում հասնել, և AI-ն կկազմի այսօրվա քայլերի պլանը։",
+    changeGoalInSettings: "Նպատակը և ժամկետը կարող ես փոխել Կարգավորումներում (⚙️)։",
     updateGoalBtn: "Պահպանել նպատակը և թարմացնել AI պլանը",
     challengeTitle: "30-օրյա IronWill մարտահրավեր",
     challengeJoin: "Միանալ 30-օրյա մարտահրավերին",
-    challengeDesc:
-      "Ամեն օր 1 հստակ քայլ՝ երկաթյա կարգապահություն կառուցելու համար։",
+    challengeDesc: "Ամեն օր 1 հստակ քայլ՝ երկաթյա կարգապահություն կառուցելու համար։",
     dayLabel: "Օր",
     completeChallenge: "Կատարել օրվա մարտահրավերը (+25 XP)",
     challengeDoneToday: "Այսօրվա մարտահրավերը կատարված է ✓",
     mirrorTitle: "AI Behavioral Mirror • Վարքագծի հայելի",
-    mirrorNoData:
-      "Կատարիր մի քանի առաջադրանք, որպեսզի AI-ն վերլուծի քո վարքագիծը։",
+    mirrorNoData: "Կատարիր մի քանի առաջադրանք, որպեսզի AI-ն վերլուծի քո վարքագիծը։",
     focusTitle: "Dopamine-Free Focus Mode",
     focusDesc: "Ընտրիր 25 կամ 50 րոպե և աշխատիր առանց շեղումների։",
     focusStart: "Սկսել",
@@ -251,10 +250,8 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     backStep: "Назад",
     startJourney: "Создать AI-план и начать",
     onboardingGoalTitle: "Твоя главная цель и дедлайн",
-    onboardingGoalSub:
-      "Укажи цель и срок — AI сразу составит пошаговый план на сегодня.",
-    changeGoalInSettings:
-      "Сменить цель и дедлайн можно в Настройках (⚙️).",
+    onboardingGoalSub: "Укажи цель и срок — AI сразу составит пошаговый план на сегодня.",
+    changeGoalInSettings: "Сменить цель и дедлайн можно в Настройках (⚙️).",
     updateGoalBtn: "Обновить цель и пересоздать AI-план",
     challengeTitle: "30-дневный IronWill челлендж",
     challengeJoin: "Присоединиться к 30-дневному челленджу",
@@ -263,8 +260,7 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     completeChallenge: "Выполнить челлендж дня (+25 XP)",
     challengeDoneToday: "Челлендж на сегодня выполнен ✓",
     mirrorTitle: "AI Behavioral Mirror • Зеркало поведения",
-    mirrorNoData:
-      "Выполните несколько задач, чтобы AI проанализировал ваш ритм.",
+    mirrorNoData: "Выполните несколько задач, чтобы AI проанализировал ваш ритм.",
     focusTitle: "Dopamine-Free Focus Mode",
     focusDesc: "Выберите 25 или 50 минут и работайте без отвлечений.",
     focusStart: "Старт",
@@ -291,10 +287,8 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     backStep: "Back",
     startJourney: "Generate AI Plan & Start",
     onboardingGoalTitle: "Your Main Goal & Deadline",
-    onboardingGoalSub:
-      "Set your goal and deadline — AI will build your action plan for today.",
-    changeGoalInSettings:
-      "You can change your goal and deadline anytime in Settings (⚙️).",
+    onboardingGoalSub: "Set your goal and deadline — AI will build your action plan for today.",
+    changeGoalInSettings: "You can change your goal and deadline anytime in Settings (⚙️).",
     updateGoalBtn: "Save Goal & Regenerate AI Plan",
     challengeTitle: "30-Day IronWill Challenge",
     challengeJoin: "Join 30-Day Challenge",
@@ -303,8 +297,7 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
     completeChallenge: "Complete Today's Challenge (+25 XP)",
     challengeDoneToday: "Today's Challenge Completed ✓",
     mirrorTitle: "AI Behavioral Mirror",
-    mirrorNoData:
-      "Complete a few tasks so AI can analyze your behavior patterns.",
+    mirrorNoData: "Complete a few tasks so AI can analyze your behavior patterns.",
     focusTitle: "Dopamine-Free Focus Mode",
     focusDesc: "Set 25 or 50 minutes and work distraction-free.",
     focusStart: "Start",
@@ -370,44 +363,28 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
   if (tasks.length < 2) return [];
 
   const doneTasks = tasks.filter((t) => t.done);
-  const eveningDone = doneTasks.filter(
-    (t) => Number(t.time.split(":")[0]) >= 17
-  ).length;
-  const morningDone = doneTasks.filter(
-    (t) => Number(t.time.split(":")[0]) < 17
-  ).length;
+  const eveningDone = doneTasks.filter((t) => Number(t.time.split(":")[0]) >= 17).length;
+  const morningDone = doneTasks.filter((t) => Number(t.time.split(":")[0]) < 17).length;
 
   const longTasks = tasks.filter((t) => t.min >= 45);
   const longSkipped = longTasks.filter((t) => !t.done).length;
 
   const last7 = tasks.filter((t) => t.date >= addDays(-7));
-  const prev7 = tasks.filter(
-    (t) => t.date >= addDays(-14) && t.date < addDays(-7)
-  );
-  const lastRate = last7.length
-    ? last7.filter((t) => t.done).length / last7.length
-    : 0;
-  const prevRate = prev7.length
-    ? prev7.filter((t) => t.done).length / prev7.length
-    : 0;
+  const prev7 = tasks.filter((t) => t.date >= addDays(-14) && t.date < addDays(-7));
+  const lastRate = last7.length ? last7.filter((t) => t.done).length / last7.length : 0;
+  const prevRate = prev7.length ? prev7.filter((t) => t.done).length / prev7.length : 0;
   const delta = Math.round((lastRate - prevRate) * 100);
 
   const insights: string[] = [];
 
   if (lang === "hy") {
     if (eveningDone > morningDone) {
-      insights.push(
-        "Դու ավելի արդյունավետ ես երեկոյան ժամերին, քան առավոտյան։"
-      );
+      insights.push("Դու ավելի արդյունավետ ես երեկոյան ժամերին, քան առավոտյան։");
     } else if (morningDone > eveningDone) {
-      insights.push(
-        "Քո ամենաբարձր արդյունավետությունը ցերեկային/առավոտյան ժամերին է։"
-      );
+      insights.push("Քո ամենաբարձր արդյունավետությունը ցերեկային/առավոտյան ժամերին է։");
     }
     if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
-      insights.push(
-        "Դու ավելի հաճախ բաց ես թողնում 45+ րոպեանոց առաջադրանքները․ բաժանիր դրանք 25 րոպեանոց մասերի։"
-      );
+      insights.push("Դու ավելի հաճախ բաց ես թողնում 45+ րոպեանոց առաջադրանքները․ բաժանիր դրանք 25 րոպեանոց մասերի։");
     }
     if (prev7.length > 0 && delta !== 0) {
       insights.push(
@@ -417,9 +394,7 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
       );
     } else {
       const overall = Math.round((doneTasks.length / tasks.length) * 100);
-      insights.push(
-        `Ընդհանուր առաջադրանքների կատարման ցուցանիշը կազմում է ${overall}%։`
-      );
+      insights.push(`Ընդհանուր առաջադրանքների կատարման ցուցանիշը կազմում է ${overall}%։`);
     }
   } else if (lang === "ru") {
     if (eveningDone > morningDone) {
@@ -428,9 +403,7 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
       insights.push("Пик вашей продуктивности приходится на первую половину дня.");
     }
     if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
-      insights.push(
-        "Задачи длиннее 45 минут чаще остаются невыполненными — дробите их по 25 минут."
-      );
+      insights.push("Задачи длиннее 45 минут чаще остаются невыполненными — дробите их по 25 минут.");
     }
     if (prev7.length > 0 && delta !== 0) {
       insights.push(
@@ -449,9 +422,7 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
       insights.push("Your peak execution window is earlier in the day.");
     }
     if (longTasks.length > 0 && longSkipped / longTasks.length >= 0.4) {
-      insights.push(
-        "Tasks over 45 min are skipped more often — split them into 25-min blocks."
-      );
+      insights.push("Tasks over 45 min are skipped more often — split them into 25-min blocks.");
     }
     if (prev7.length > 0 && delta !== 0) {
       insights.push(
@@ -528,6 +499,7 @@ function FadeSlideIn({
 
 export default function Home() {
   const systemScheme = useColorScheme();
+  const insets = useSafeAreaInsets();
 
   const [s, setS] = useState<State>(initial);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
@@ -546,6 +518,12 @@ export default function Home() {
   const [tab, setTab] = useState<TabKey>("today");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+
+  const closeMap = () => {
+    setTab("today");
+    setMapOpen(false);
+  };
 
   const progressAnim = useRef(new Animated.Value(0)).current;
 
@@ -850,6 +828,13 @@ export default function Home() {
           </Text>
         </View>
         <View style={styles.headerRight}>
+          <Pressable
+            onPress={() => setMapOpen(true)}
+            accessibilityLabel="Open map"
+            style={[styles.gear, { borderColor: colors.border, backgroundColor: colors.card }]}
+          >
+            <Text style={{ fontSize: 18 }}>🗺️</Text>
+          </Pressable>
           <Pressable
             onPress={() => setTab("profile")}
             style={[styles.xpBadge, { borderColor: colors.border, backgroundColor: colors.card }]}
@@ -1361,6 +1346,36 @@ export default function Home() {
         />
       </View>
 
+      <Modal visible={mapOpen} animationType="fade" presentationStyle="fullScreen" onRequestClose={closeMap}>
+        <View style={{ flex: 1, backgroundColor: colors.bg }}>
+          <RouteMapScreen
+            itinerary={mockItinerary}
+            language={lang}
+            notificationsEnabled={settings.notifications}
+            searchTheme={{
+              accent,
+              card: colors.card,
+              text: colors.text,
+              muted: colors.muted,
+              border: colors.border,
+              input: colors.input,
+              soft: colors.soft,
+            }}
+            onDestinationVisited={(stopId) => console.log("Reached route destination:", stopId)}
+            onDestinationSkipped={(stopId) => console.log("Skipped route destination:", stopId)}
+            onRouteUpdated={(route) => console.log("Route updated:", route)}
+          />
+          <Pressable
+            onPress={closeMap}
+            accessibilityLabel={lang === "hy" ? "Փակել քարտեզը" : lang === "ru" ? "Закрыть карту" : "Close map"}
+            hitSlop={10}
+            style={{ position: "absolute", zIndex: 100, top: insets.top + 20, left: 12, width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.98)", elevation: 8, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 5 }}
+          >
+            <Text style={{ fontSize: 24, color: "#292524" }}>×</Text>
+          </Pressable>
+        </View>
+      </Modal>
+
       <Modal
         visible={recoveryOpen}
         transparent
@@ -1392,7 +1407,7 @@ export default function Home() {
       </Modal>
 
       <DailyEnergyPrompt
-        enabled={loaded && !onboardingOpen && !settingsOpen && !recoveryOpen && !loading}
+        enabled={loaded && !onboardingOpen && !settingsOpen && !recoveryOpen && !loading && !mapOpen}
         lang={lang}
         styles={styles}
         onSelect={selectEnergy}
