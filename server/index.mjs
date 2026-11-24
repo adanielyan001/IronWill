@@ -1,106 +1,75 @@
 import "dotenv/config";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { pathToFileURL } from "node:url";
 import express from "express";
 import cors from "cors";
 
-const app = express();
-app.use(cors());
-app.use(express.json({ limit: "2mb" }));
+const instructions = {
+  plan: 'Create at most three achievable tasks for today. Adapt to the goal, deadline, schedule, energy and history. Return {"tasks":[{"title":"...","time":"18:00","min":25,"quiz":[{"q":"...","a":"..."}]}]}.',
+  recovery: 'Simplify each unfinished task into a five-minute step, considering the reason. Preserve input IDs. Return {"tasks":[{"id":"...","title":"...","min":5}]}.',
+  study: 'Create up to eight flashcards from the supplied material. Return {"cards":[{"q":"...","a":"..."}]}.',
+  coach: "Give a practical next step in up to four sentences. Use the saved exchanges and coach style when relevant.",
+};
+const digest = value => createHash("sha256").update(value).digest();
 
-const base = `Ты IronWill — AI-ассистент достижения целей. Цель может быть любой: учёба, спорт, работа, бизнес, деньги, проект, привычка или личная задача.
-Ты строгий, но уважительный. Не унижай пользователя и не используй токсичную мотивацию.
-Главная задача — превратить большую цель в следующий выполнимый шаг.
-Отвечай на языке пользователя.`;
-
-async function askGemini(prompt, { json = true } = {}) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY не задан на сервере");
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  const generationConfig = { temperature: 0.5 };
-  if (json) generationConfig.responseMimeType = "application/json";
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig,
-    }),
+async function askProvider(env, action, payload) {
+  const json = action !== "coach";
+  const system = "You are the respectful IronWill goal coach. Respond in " +
+    (["en", "hy", "ru"].includes(payload.language) ? payload.language : "ru") + ". " + instructions[action];
+  const groq = Boolean(env.GROQ_API_KEY);
+  const url = groq ? "https://api.groq.com/openai/v1/chat/completions" :
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  const content = JSON.stringify(payload);
+  const body = groq ? {
+    model: "openai/gpt-oss-20b", messages: [{ role: "system", content: system }, { role: "user", content }],
+    ...(json && { response_format: { type: "json_object" } }),
+  } : {
+    systemInstruction: { parts: [{ text: system }] }, contents: [{ parts: [{ text: content }] }],
+    generationConfig: json ? { responseMimeType: "application/json" } : {},
+  };
+  const response = await fetch(url, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(45000),
+    headers: { "Content-Type": "application/json", ...(groq ? { Authorization: "Bearer " + env.GROQ_API_KEY } : { "x-goog-api-key": env.GEMINI_API_KEY }) },
+    body: JSON.stringify(body),
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
-  }
-
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  if (!json) return rawText.trim();
-
-  const cleaned = rawText.replace(/^```json\s*/i, "").replace(/\s*```$/i, "").trim();
-  return JSON.parse(cleaned);
+  if (!response.ok) throw new Error("Upstream request failed");
+  const data = await response.json();
+  const raw = groq ? data.choices?.[0]?.message?.content : data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (typeof raw !== "string" || !raw.trim()) throw new Error("Empty upstream response");
+  return json ? JSON.parse(raw.replace(/^```json\s*/i, "").replace(/\s*```$/, "")) : { text: raw.trim() };
 }
 
-app.post("/ai", async (req, res) => {
-  try {
-    const { action, payload = {} } = req.body || {};
-    let prompt = "";
-
-    if (action === "plan") {
-      prompt = `${base}
-Язык ответа: ${payload.language || "ru"}.
-Создай план только на СЕГОДНЯ.
-Цель: ${payload.goal}
-Дедлайн: ${payload.due}
-Учитывай расписание: ${JSON.stringify(payload.schedule || {})}
-Уровень: ${payload.level}/10
-Сложность: ${payload.difficulty}/5
-Энергия сегодня: ${payload.energy}/5
-Верни строго JSON вида: {"tasks":[{"title":"короткая задача","time":"18:00","min":25,"quiz":[{"q":"...","a":"..."}]}]}
-Максимум 3 задачи. Если энергия <=2, делай задачи короткими.`;
-      return res.json(await askGemini(prompt, { json: true }));
+export function createApp(env = process.env, provider = askProvider) {
+  const tokens = (env.AI_ACCESS_TOKENS ?? "").split(",").map(s => s.trim()).filter(s => s.length >= 32).map(digest);
+  const origins = (env.ALLOWED_ORIGINS ?? "").split(",").map(s => s.trim()).filter(Boolean);
+  const quotas = new Map();
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(cors({ origin: origins }));
+  app.get("/health", (_, res) => res.json({ ok: true }));
+  app.post("/ai", (req, res, next) => {
+    if (!tokens.length || !(env.GROQ_API_KEY || env.GEMINI_API_KEY)) return res.sendStatus(503);
+    const bearer = /^Bearer (\S+)$/.exec(req.get("authorization") ?? "");
+    const hash = bearer && digest(bearer[1]);
+    const identity = hash ? tokens.findIndex(token => timingSafeEqual(hash, token)) : -1;
+    if (identity < 0) return res.sendStatus(401);
+    const now = Date.now();
+    let quota = quotas.get(identity);
+    if (!quota || now >= quota.until) quotas.set(identity, quota = { until: now + 60000, used: 0 });
+    if (++quota.used > 20) return res.sendStatus(429);
+    next();
+  }, express.json({ limit: "128kb" }), async (req, res) => {
+    const { action, payload } = req.body ?? {};
+    if (typeof action !== "string" || !Object.hasOwn(instructions, action) || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return res.sendStatus(400);
     }
+    try { res.set("Cache-Control", "no-store").json(await provider(env, action, payload)); }
+    catch { res.status(502).json({ error: "AI provider unavailable" }); }
+  });
+  app.use((error, req, res, next) => res.sendStatus(error.status === 413 ? 413 : 400));
+  return app;
+}
 
-    if (action === "recovery") {
-      prompt = `${base}
-Язык ответа: ${payload.language || "ru"}.
-Пользователь сорвал день. Перепиши только невыполненные задачи в микрошаги до 5 минут.
-Верни строго JSON вида {"tasks":[{"id":"ID из входа","title":"новый микрошаг"}]}.
-Задачи: ${JSON.stringify(payload.tasks)}
-Адаптируй задачи с учётом причины срыва: ${JSON.stringify(payload.reason || "")}`;
-      return res.json(await askGemini(prompt, { json: true }));
-    }
-
-    if (action === "study") {
-      prompt = `${base}
-Язык ответа: ${payload.language || "ru"}.
-Из учебного материала создай до 8 flashcards.
-Верни строго JSON вида {"cards":[{"q":"вопрос","a":"краткий ответ"}]}.
-Материал:
-${payload.text}`;
-      return res.json(await askGemini(prompt, { json: true }));
-    }
-
-    if (action === "coach") {
-      prompt = `${base}
-Язык ответа: ${payload.language || "ru"}.
-Цель: ${payload.goal}
-Прогресс сегодня: ${payload.progress}%
-Энергия: ${payload.energy}/5
-Вопрос пользователя: ${payload.question}
-Ответь максимум в 4 коротких предложениях. Дай конкретное действие на ближайшие 5 минут.`;
-      const text = await askGemini(prompt, { json: false });
-      return res.json({ text });
-    }
-
-    return res.status(400).json({ error: "unknown action" });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: e?.message || "AI server error" });
-  }
-});
-
-app.get("/health", (_, res) => res.json({ ok: true }));
-
-const port = Number(process.env.PORT || 3000);
-app.listen(port, "0.0.0.0", () => console.log(`IronWill AI server running on :${port}`));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  createApp().listen(Number(process.env.PORT || 3000), process.env.HOST || "127.0.0.1");
+}

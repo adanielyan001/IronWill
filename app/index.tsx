@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  AppState,
   Animated,
   Easing,
   Keyboard,
@@ -19,64 +20,28 @@ import * as Notifications from "expo-notifications";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StudyTab as Study } from "../components/home/StudyTab";
+import { commitState, StateConflict, recentEvents, type EventInput, type HistoryRow } from "../lib/history";
+import { localDay, replaceDayPlan, dailyTasks } from "../lib/planner";
+import { completeExpiredFocus } from "../lib/focus";
+import { featureCopy, eventLabel } from "../lib/featureCopy";
+import { ProxyAccessField } from "../components/home/ProxyAccessField";
 import { ai } from "../lib/ai";
-import { detectLanguage, LANGS, Lang, tr } from "../lib/i18n";
+import { LANGS, Lang, tr } from "../lib/i18n";
 import { AppColors, contrastText, createThemeTokens, hslToHex, makeStyles } from "../lib/theme";
-import { Settings, scheduleKeys, screenCopy } from "../lib/home";
+import { type State, type Task, type Exchange, type Settings, addDays, today, calcLevel, initial, defaultSettings, loadState,
+  loadSettings, saveSettings, scheduleKeys, screenCopy } from "../lib/home";
 import { ScheduleField, ScheduleKey, SchedulePicker } from "../components/home/SchedulePicker";
 import { TaskQuiz } from "../components/home/TaskQuiz";
 import { QuickSessionCard, quickProgress } from "../components/home/QuickSessionCard";
 import { DailyEnergyPrompt } from "../components/home/DailyEnergyPrompt";
-import { finishQuickStep, type QuickSession } from "../lib/quickSession";
+import { finishQuickStep } from "../lib/quickSession";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
 
-export type Task = {
-  id: string;
-  title: string;
-  time: string;
-  min: number;
-  done: boolean;
-  date: string;
-  quiz?: { q: string; a: string }[];
-  quickSteps?: number;
-};
-
-export type ChallengeState = {
-  joined: boolean;
-  day: number;
-  lastCompletedDate?: string;
-};
-
-export type State = {
-  goal: string;
-  due: string;
-  level?: number;
-  levelSummary?: string;
-  difficulty: number;
-  tasks: Task[];
-  xp: number;
-  streak: number;
-  lastStreakDate?: string;
-  energy?: number;
-  focusMinutes?: number;
-  focusSessions?: number;
-  quickSession?: QuickSession;
-  challenge: ChallengeState;
-};
+export type { Task, State, ChallengeState } from "../lib/home";
 
 type TabKey = "today" | "coach" | "study" | "profile";
 
-const KEY = "ironwill_state_v2";
-const SETTINGS_KEY = "ironwill_settings_v2";
 const ONBOARDING_KEY = "ironwill_onboarding_done_v1";
-const today = () => new Date().toISOString().slice(0, 10);
-
-const addDays = (days: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-};
-
 function cleanMarkdown(raw: string): string {
   return raw
     .replace(/\*\*(.*?)\*\*/g, "$1")
@@ -326,46 +291,6 @@ const UI_COPY: Record<Lang, Record<string, string>> = {
   },
 };
 
-const initial: State = {
-  goal: "",
-  due: "",
-  level: 1,
-  difficulty: 3,
-  tasks: [],
-  xp: 0,
-  streak: 0,
-  energy: 3,
-  focusMinutes: 0,
-  focusSessions: 0,
-  challenge: { joined: false, day: 1 },
-};
-
-const defaultSettings: Settings = {
-  schedule: {},
-  language: detectLanguage(),
-  themeMode: "system",
-  accentHue: 22,
-  notifications: true,
-  gpsEnabled: false,
-  homeRadius: 150,
-  returnTime: "20:00",
-  reminderText: "Пора домой. Твоя цель ждёт тебя.",
-  reminderMode: "notification",
-};
-
-function calcLevel(xp: number) {
-  return Math.min(10, Math.floor(xp / 100) + 1);
-}
-
-function normalizeStreak(st: State): State {
-  if (!st.lastStreakDate) return st;
-  const yesterday = addDays(-1);
-  if (st.lastStreakDate !== today() && st.lastStreakDate !== yesterday) {
-    return { ...st, streak: 0 };
-  }
-  return st;
-}
-
 function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
   if (tasks.length < 2) return [];
 
@@ -468,28 +393,6 @@ function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
   return insights;
 }
 
-async function loadState(): Promise<State> {
-  const raw = await AsyncStorage.getItem(KEY);
-  const parsed = raw ? { ...initial, ...JSON.parse(raw) } : initial;
-  return normalizeStreak({
-    ...parsed,
-    challenge: { ...initial.challenge, ...(parsed.challenge || {}) },
-  });
-}
-
-async function saveState(s: State) {
-  await AsyncStorage.setItem(KEY, JSON.stringify(s));
-}
-
-async function loadSettings(): Promise<Settings> {
-  const raw = await AsyncStorage.getItem(SETTINGS_KEY);
-  return raw ? { ...defaultSettings, ...JSON.parse(raw) } : defaultSettings;
-}
-
-async function saveSettings(s: Settings) {
-  await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
-}
-
 function FadeSlideIn({
   delay = 0,
   children,
@@ -531,17 +434,25 @@ export default function Home() {
 
   const [s, setS] = useState<State>(initial);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const settingsWrites = useRef(Promise.resolve());
   const [loaded, setLoaded] = useState(false);
+  const current = useRef(s);
+  const writes = useRef(Promise.resolve());
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [day, setDay] = useState(today);
+  const [events, setEvents] = useState<HistoryRow[]>([]);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
-  const [energy, setEnergy] = useState(3);
+  const energy = s.energy ?? 3;
   const [loading, setLoading] = useState(false);
 
-  const [coach, setCoach] = useState("");
+  const [coach, setCoach] = useState<Exchange | null>(null);
   const [coachInput, setCoachInput] = useState("");
 
   const [focusDur, setFocusDur] = useState<25 | 50>(25);
-  const [focusLeft, setFocusLeft] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const focusLeft = s.focusSession ? Math.max(0, Math.ceil((s.focusSession.endsAt - now) / 1000)) : null;
 
   const [tab, setTab] = useState<TabKey>("today");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -558,8 +469,8 @@ export default function Home() {
           AsyncStorage.getItem(ONBOARDING_KEY),
         ]);
 
+        current.current = st;
         setS(st);
-        setEnergy(st.energy ?? 3);
         setSettings(se);
 
         const needsOnboarding = !st.goal.trim() || !st.due.trim();
@@ -570,55 +481,87 @@ export default function Home() {
         setLoaded(true);
 
         if (se.notifications) {
-          await Notifications.requestPermissionsAsync();
+          await Notifications.requestPermissionsAsync().catch(() => {});
         }
       } catch (error) {
-        console.error("Failed to load app data:", error);
-        setLoaded(true);
+        setLoadError(true);
       }
     })();
-  }, []);
+  }, [loadAttempt]);
 
   const lang = settings.language;
   const copy = UI_COPY[lang] || UI_COPY.en;
   const labels = screenCopy[lang];
 
-  const update = async (next: State) => {
-    const withLevel = { ...next, level: calcLevel(next.xp) };
-    if (withLevel.quickSession && !withLevel.tasks.some(t => t.id === withLevel.quickSession?.taskId && !t.done)) {
-      delete withLevel.quickSession;
+  const extra = featureCopy[lang];
+  function update(change: (base: State) => State, event?: EventInput) {
+    async function apply() {
+      const base = current.current;
+      const next = change(base);
+      if (next === base) return false;
+      const state = { ...next, level: calcLevel(next.xp) };
+      if (state.quickSession && !state.tasks.some(t => t.id === state.quickSession?.taskId && !t.done && !t.archived)) {
+        delete state.quickSession;
+      }
+      const committed = await commitState(base, state, event);
+      current.current = committed;
+      setS(committed);
+      return true;
     }
-    setS(withLevel);
-    await saveState(withLevel);
-  };
+    const result = writes.current.then(async () => {
+      try { return await apply(); }
+      catch (error) {
+        if (!(error instanceof StateConflict)) throw error;
+        current.current = await loadState();
+        setS(current.current);
+        return apply();
+      }
+    }).catch(() => { Alert.alert("IronWill", extra.writeError); return false; });
+    writes.current = result.then(() => {});
+    return result;
+  }
 
   function selectEnergy(level: number) {
-    setEnergy(level);
-    void update({ ...s, energy: level });
+    void update(base => ({ ...base, energy: level }), { kind: "energy", data: { level } });
+  }
+
+  function toggleFocus(minutes: 25 | 50) {
+    const start = Date.now();
+    setNow(start);
+    const active = s.focusSession;
+    void update(base => {
+      if (base.focusSession !== active) return base;
+      if (active && active.endsAt <= start) return completeExpiredFocus(base, start);
+      return { ...base, focusSession: active ? undefined : { minutes, endsAt: start + minutes * 60000 } };
+    }, { kind: active ? (active.endsAt <= start ? "focus.completed" : "focus.cancelled") : "focus.started",
+      data: { minutes: active?.minutes ?? minutes } });
   }
 
   useEffect(() => {
-    if (focusLeft === null) return;
-    if (focusLeft <= 0) {
-      setFocusLeft(null);
-      const nextXp = s.xp + 20;
-      const nextFocus = (s.focusMinutes ?? 0) + focusDur;
-      const nextSessions = (s.focusSessions ?? 0) + 1;
-      update({
-        ...s,
-        xp: nextXp,
-        focusMinutes: nextFocus,
-        focusSessions: nextSessions,
-      });
-      Alert.alert("IronWill", copy.focusComplete);
-      return;
-    }
-    const id = setTimeout(
-      () => setFocusLeft((v) => (v !== null ? v - 1 : null)),
-      1000
-    );
-    return () => clearTimeout(id);
-  }, [focusLeft]);
+    let settling = false;
+    const tick = () => {
+      const time = Date.now();
+      setDay(localDay(new Date(time)));
+      if (!s.focusSession) return;
+      setNow(time);
+      if (time < s.focusSession.endsAt || settling) return;
+      settling = true;
+      void update(base => base.focusSession === s.focusSession ? completeExpiredFocus(base, time) : base,
+        { kind: "focus.completed", data: { minutes: s.focusSession.minutes } })
+        .then(changed => { if (changed) Alert.alert("IronWill", copy.focusComplete); });
+    };
+    tick();
+    const interval = setInterval(tick, s.focusSession ? 1000 : 30000);
+    const sub = AppState.addEventListener("change", state => { if (state === "active") { settling = false; tick(); } });
+    return () => { clearInterval(interval); sub.remove(); };
+  }, [s.focusSession, lang]);
+
+  useEffect(() => {
+    let active = true;
+    if (loaded && tab === "profile") recentEvents().then(rows => { if (active) setEvents(rows); })
+      .catch(() => { if (active) Alert.alert("IronWill", extra.readError); });
+    return () => { active = false; };
+  }, [tab, loaded, s, lang]);
 
   const dark =
     settings.themeMode === "dark" ||
@@ -638,8 +581,9 @@ export default function Home() {
   const styles = makeStyles(colors, accent);
 
   const todays = useMemo(
-    () => s.tasks.filter((t) => t.date === today()),
-    [s.tasks]
+    () => s.tasks.filter(t => t.date === day && !t.archived)
+      .sort((a, b) => (a.time || "24:00").localeCompare(b.time || "24:00")),
+    [s.tasks, day]
   );
 
   const completed = todays.filter((t) => t.done).length;
@@ -663,9 +607,14 @@ export default function Home() {
     outputRange: ["0%", "100%"],
   });
 
-  const updateSettings = async (next: Settings) => {
-    setSettings(next);
-    await saveSettings(next);
+  const updateSettings = (next: Settings) => {
+    const saved = settingsWrites.current.then(async () => {
+      await saveSettings(next);
+      setSettings(next);
+      return true;
+    }).catch(() => { Alert.alert("IronWill", extra.writeError); return false; });
+    settingsWrites.current = saved.then(() => {});
+    return saved;
   };
 
   function applyDailyActivity(base: State, xpDelta: number): State {
@@ -687,16 +636,21 @@ export default function Home() {
     };
   }
 
+  const planning = useRef(false);
   async function generatePlanForGoal(
     targetGoal: string,
     targetDue: string,
     targetLang: Lang,
-    schedule: Settings["schedule"] = settings.schedule
+    schedule: Settings["schedule"] = settings.schedule,
+    onlyIfMissing = false
   ): Promise<boolean> {
     if (!targetGoal.trim() || !targetDue.trim()) {
       Alert.alert("IronWill", tr(targetLang, "goalDeadline"));
       return false;
     }
+    if (planning.current) return false;
+    planning.current = true;
+    const requestedDay = today();
     setLoading(true);
     try {
       const result = await ai("plan", {
@@ -711,27 +665,20 @@ export default function Home() {
           .slice(-10)
           .map((t) => ({ title: t.title, done: t.done })),
       });
-      const tasks: Task[] = (result.tasks || []).map((x: any, i: number) => ({
-        id: `${Date.now()}-${i}`,
-        title: x.title,
-        time: x.time || "18:00",
-        min: Math.max(5, Math.min(60, Number(x.min) || 25)),
-        done: false,
-        date: today(),
-        quiz: x.quiz,
-      }));
-      await update({
-        ...s,
-        goal: targetGoal.trim(),
-        due: targetDue.trim(),
-        energy,
-        tasks: [...s.tasks.filter((t) => t.date !== today()), ...tasks],
-      });
-      return true;
+      const rawTasks = dailyTasks(result.tasks);
+      const stamp = new Date();
+      if (localDay(stamp) !== requestedDay) return false;
+      return await update(base => {
+        if (onlyIfMissing && (base.lastPlanDay === requestedDay || base.tasks.some(t => t.date === requestedDay && !t.archived))) return base;
+        const tasks = replaceDayPlan(base.tasks, rawTasks, schedule, requestedDay,
+          stamp.getHours() * 60 + stamp.getMinutes() + Math.ceil((stamp.getSeconds() + stamp.getMilliseconds() / 1000) / 60), base.quickSession?.taskId);
+        return { ...base, goal: targetGoal.trim(), due: targetDue.trim(), lastPlanDay: requestedDay, tasks };
+      }, { kind: "plan.generated", data: { date: requestedDay } });
     } catch (e: any) {
       Alert.alert("AI", e?.message || tr(targetLang, "planError"));
       return false;
     } finally {
+      planning.current = false;
       setLoading(false);
     }
   }
@@ -752,21 +699,13 @@ export default function Home() {
       });
       const ids = new Set(unfinished.map((t) => t.id));
       const recoveredList = Array.isArray(r?.tasks) ? r.tasks : [];
-      const newTasks = s.tasks.map((t) =>
-        ids.has(t.id)
-          ? {
-              ...t,
-              title:
-                recoveredList.find((x: any) => x.id === t.id)?.title || "5 min",
-              min: 5,
-            }
-          : t
-      );
-      await update({
-        ...s,
-        tasks: newTasks,
-        difficulty: Math.max(1, s.difficulty - 1),
-      });
+      await update(base => ({
+        ...base, tasks: base.tasks.map(task => {
+          const match = recoveredList.find((x: any) => x?.id === task.id);
+          return ids.has(task.id) && !task.done && !task.archived && typeof match?.title === "string"
+            ? { ...task, title: match.title, min: 5 } : task;
+        }), difficulty: Math.max(1, base.difficulty - 1),
+      }), { kind: "plan.recovery", data: { reason } });
     } catch (e: any) {
       Alert.alert("AI", e?.message || tr(lang, "aiError"));
     } finally {
@@ -784,9 +723,12 @@ export default function Home() {
         energy,
         progress: pct,
         question: q,
+        preferences: { style: settings.coachStyle ?? "direct", language: lang },
+        history: (s.savedExchanges ?? []).slice(-8).map(({ question, answer }) => ({ question, answer })),
         language: lang,
       });
-      setCoach(cleanMarkdown(answer.text || ""));
+      if (typeof answer.text !== "string" || !answer.text.trim()) throw new Error(tr(lang, "aiError"));
+      setCoach({ id: String(Date.now()), question: q, answer: cleanMarkdown(answer.text) });
       if (!customQuestion) setCoachInput("");
     } catch (e: any) {
       Alert.alert("AI Coach", e?.message || tr(lang, "aiError"));
@@ -796,28 +738,28 @@ export default function Home() {
   }
 
   async function toggleTask(task: Task) {
-    const next = { ...task, done: !task.done };
-    const tasks = s.tasks.map((t) => (t.id === task.id ? next : t));
-    const updated = applyDailyActivity({ ...s, tasks }, next.done ? 10 : -10);
-    await update(updated);
+    await update(base => {
+      const tasks = base.tasks.map(t => t.id === task.id ? { ...t, done: !task.done } : t);
+      if (!base.tasks.some(t => t.id === task.id && !t.archived && t.done === task.done)) return base;
+      return applyDailyActivity({ ...base, tasks }, task.done ? -10 : 10);
+    });
   }
 
   async function completeChallengeDay() {
-    if (s.challenge.lastCompletedDate === today()) return;
-    const nextDay = s.challenge.day >= 30 ? 1 : s.challenge.day + 1;
-    const updated = applyDailyActivity(
-      {
-        ...s,
-        challenge: {
-          joined: true,
-          day: nextDay,
-          lastCompletedDate: today(),
-        },
-      },
-      25
-    );
-    await update(updated);
+    await update(base => {
+      if (base.challenge.lastCompletedDate === today()) return base;
+      return applyDailyActivity({ ...base, challenge: { joined: true,
+        day: base.challenge.day >= 30 ? 1 : base.challenge.day + 1, lastCompletedDate: today() } }, 25);
+    }, { kind: "challenge.completed" });
   }
+
+  const attemptedDay = useRef("");
+  useEffect(() => {
+    if (!loaded || loading || onboardingOpen || !s.goal || !s.due || s.lastPlanDay === day ||
+        s.tasks.some(task => task.date === day && !task.archived) || attemptedDay.current === day) return;
+    attemptedDay.current = day;
+    void generatePlanForGoal(s.goal, s.due, lang, settings.schedule, true);
+  }, [day, loaded, loading, onboardingOpen, s.goal, s.due, s.lastPlanDay]);
 
   const challengeList = CHALLENGE_DAYS[lang] || CHALLENGE_DAYS.en;
   const challengeIndex = Math.max(0, Math.min(29, (s.challenge.day || 1) - 1));
@@ -828,7 +770,9 @@ export default function Home() {
       <SafeAreaView
         style={[styles.safe, { justifyContent: "center", alignItems: "center" }]}
       >
-        <Text style={{ color: colors.text, fontWeight: "800" }}>IronWill</Text>
+        <Text style={{ color: colors.text, fontWeight: "800" }}>{loadError ? extra.readError : "IronWill"}</Text>
+        {loadError && <Button styles={styles} accent={accent} title={extra.retry}
+          onPress={() => { setLoadError(false); setLoadAttempt(n => n + 1); }} />}
       </SafeAreaView>
     );
   }
@@ -973,7 +917,7 @@ export default function Home() {
 
               <View style={styles.quickActions}>
                 <Pressable
-                  onPress={() => setFocusLeft(focusLeft !== null ? null : 25 * 60)}
+                  onPress={() => toggleFocus(25)}
                   disabled={loading}
                   style={[styles.quickAction, { backgroundColor: colors.card, borderColor: colors.border }]}
                 >
@@ -1015,12 +959,14 @@ export default function Home() {
                       styles={styles}
                       lang={lang}
                       onToggle={() => toggleTask(t)}
+                      onQuizMove={(index) => update(base => ({ ...base, tasks: base.tasks.map(task =>
+                        task.id === t.id ? { ...task, quizIndex: index } : task) }),
+                        { kind: "quiz.progress", subject: t.id, data: { title: t.title, index } })}
                     />
                   ))
                 )}
-                <Text style={[styles.microLabel, { marginTop: 10 }]}>
-                  {copy.changeGoalInSettings}
-                </Text>
+                <Button title={loading ? "…" : tr(lang, "createPlan")} styles={styles} accent={accent}
+                  disabled={loading} onPress={() => generatePlanForGoal(s.goal, s.due, lang)} />
               </Card>
             </FadeSlideIn>
 
@@ -1029,10 +975,10 @@ export default function Home() {
               activeTask={s.tasks.find(task => task.id === s.quickSession?.taskId && !task.done)}
               session={s.quickSession}
               lang={lang} styles={styles} accent={accent} busy={loading}
-              onStart={session => { if (!s.quickSession) void update({ ...s, quickSession: session }); }}
+              onStart={session => { void update(base => base.quickSession ? base : { ...base, quickSession: session }); }}
               onEnd={completed => {
                 if (!s.quickSession) return;
-                void update({ ...s, quickSession: undefined, tasks: completed ? finishQuickStep(s.tasks, s.quickSession) : s.tasks });
+                void update(base => !base.quickSession || base.quickSession !== s.quickSession ? base : { ...base, quickSession: undefined, tasks: completed ? finishQuickStep(base.tasks, base.quickSession) : base.tasks });
               }}
             />
             <FadeSlideIn delay={140}>
@@ -1082,10 +1028,10 @@ export default function Home() {
                     <Button
                       title={copy.challengeJoin}
                       onPress={() =>
-                        update({
-                          ...s,
+                        update(base => ({
+                          ...base,
                           challenge: { joined: true, day: 1 },
-                        })
+                        }))
                       }
                       styles={styles}
                       accent={accent}
@@ -1142,7 +1088,7 @@ export default function Home() {
                 <Text style={styles.text}>{copy.focusDesc}</Text>
                 <View style={[styles.presetRow, { marginTop: 10 }]}>
                   {([25, 50] as const).map((m) => {
-                    const selected = focusDur === m;
+                    const selected = (s.focusSession?.minutes ?? focusDur) === m;
                     return (
                       <Pressable
                         key={m}
@@ -1190,7 +1136,7 @@ export default function Home() {
                       : `${copy.focusStart} (${focusDur}m)`
                   }
                   onPress={() =>
-                    setFocusLeft(focusLeft !== null ? null : focusDur * 60)
+                    toggleFocus(focusDur)
                   }
                   styles={styles}
                   accent={accent}
@@ -1262,11 +1208,28 @@ export default function Home() {
                   ]}
                 >
                   <Text style={[styles.text, { color: colors.softText }]}>
-                    {coach}
+                    {coach.question}{"\n"}{coach.answer}
                   </Text>
+                  {!(s.savedExchanges ?? []).some(item => item.id === coach.id) &&
+                    <Button title={extra.save} styles={styles} accent={accent} onPress={() => update(base =>
+                      base.savedExchanges?.some(item => item.id === coach.id) ? base :
+                      { ...base, savedExchanges: [...(base.savedExchanges ?? []), coach] })} />}
                 </View>
               ) : null}
 
+              <Text style={styles.taskTitle}>{extra.tone}</Text>
+              <View style={styles.presetRow}>{(["direct", "supportive"] as const).map(style =>
+                <Pressable key={style} accessibilityRole="button" style={styles.presetChip}
+                  onPress={() => updateSettings({ ...settings, coachStyle: style })}>
+                  <Text style={styles.text}>{(settings.coachStyle ?? "direct") === style ? "✓ " : ""}{extra[style]}</Text>
+                </Pressable>)}</View>
+              {!!s.savedExchanges?.length && <Text style={styles.taskTitle}>{extra.saved}</Text>}
+              {s.savedExchanges?.map(item => <View key={item.id} style={styles.answer}>
+                <Text style={styles.taskTitle}>{item.question}</Text><Text style={styles.text}>{item.answer}</Text>
+                <Button title={extra.forget} styles={styles} accent={accent} onPress={() => update(base => ({
+                  ...base, savedExchanges: base.savedExchanges?.filter(entry => entry.id !== item.id),
+                }))} />
+              </View>)}
               <TextInput
                 value={coachInput}
                 onChangeText={setCoachInput}
@@ -1317,6 +1280,15 @@ export default function Home() {
               accent={accent}
               onOpenSettings={() => setSettingsOpen(true)}
             />
+            {s.tasks.some(t => !t.done && (t.archived || t.date < day)) && <Card title={extra.past} styles={styles}>
+              {s.tasks.filter(t => !t.done && (t.archived || t.date < day)).reverse().map(task =>
+                <Text key={task.id} style={styles.text}>{task.date} · {task.title}</Text>)}
+            </Card>}
+            {!!events.length && <Card title={extra.history} styles={styles}>
+              {events.map(event => <Text key={event.id} style={styles.small}>
+                {new Date(event.at).toLocaleDateString(lang)} · {eventLabel(event, lang)}
+              </Text>)}
+            </Card>}
           </FadeSlideIn>
         )}
       </ScrollView>
@@ -1659,12 +1631,14 @@ function TaskRow({
   styles,
   lang,
   onToggle,
+  onQuizMove,
 }: {
   task: Task;
   accent: string;
   styles: ReturnType<typeof makeStyles>;
   lang: Lang;
   onToggle: () => void;
+  onQuizMove: (index: number) => Promise<boolean>;
 }) {
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -1711,7 +1685,7 @@ function TaskRow({
           {!!task.quickSteps && <Text style={styles.microLabel}>{quickProgress(lang, task.quickSteps)}</Text>}
           <View style={styles.taskMetaRow}>
             <View style={styles.metaPill}>
-              <Text style={styles.metaPillText}>🕒 {task.time}</Text>
+              <Text style={styles.metaPillText}>🕒 {task.time || featureCopy[lang].unscheduled}</Text>
             </View>
             <View style={styles.metaPill}>
               <Text style={styles.metaPillText}>
@@ -1722,7 +1696,7 @@ function TaskRow({
         </View>
       </Pressable>
       {!!task.quiz?.length && (
-        <TaskQuiz questions={task.quiz} lang={lang} styles={styles} accent={accent} />
+        <TaskQuiz initialIndex={task.quizIndex} onMove={onQuizMove} questions={task.quiz} lang={lang} styles={styles} accent={accent} />
       )}
     </Animated.View>
   );
@@ -1741,7 +1715,7 @@ function OnboardingGate({
 }: {
   visible: boolean;
   settings: Settings;
-  updateSettings: (s: Settings) => Promise<void>;
+  updateSettings: (s: Settings) => Promise<boolean>;
   initialGoal: string;
   initialDue: string;
   loading: boolean;
@@ -1982,6 +1956,7 @@ function OnboardingGate({
                   ]}
                 />
 
+                <ProxyAccessField lang={lang} colors={colors} />
                 <View style={gateStyles.actionsRow}>
                   <Pressable
                     disabled={loading}
@@ -2045,7 +2020,7 @@ function SettingsModal({
   open: boolean;
   onClose: () => void;
   settings: Settings;
-  update: (s: Settings) => Promise<void>;
+  update: (s: Settings) => Promise<boolean>;
   currentGoal: string;
   currentDue: string;
   onUpdateGoal: (goal: string, due: string, settings: Settings) => Promise<boolean>;
@@ -2069,7 +2044,7 @@ function SettingsModal({
   const copy = UI_COPY[lang] || UI_COPY.en;
 
   const save = async () => {
-    await update(local);
+    if (!await update(local)) return;
     if (local.gpsEnabled) {
       try {
         await enableHomeAssistant(local);
@@ -2140,6 +2115,7 @@ function SettingsModal({
             </View>
           </View>
 
+          <ProxyAccessField lang={lang} colors={colors} />
           <Section title={screenCopy[lang].schedule} colors={colors} />
           {scheduleKeys.map((key) => (
             <ScheduleField key={key} label={screenCopy[lang][key]} lang={lang}
@@ -2211,7 +2187,7 @@ function SettingsModal({
           <Pressable
             disabled={generatingPlan}
             onPress={async () => {
-              await update(local);
+              if (!await update(local)) return;
               const ok = await onUpdateGoal(goalDraft, dueDraft, local);
               if (ok) onClose();
             }}

@@ -1,3 +1,7 @@
+import type { FocusSession } from "./focus";
+import type { QuickSession } from "./quickSession";
+import { restoreState } from "./history";
+import { localDay } from "./planner";
 import { detectLanguage, Lang } from "./i18n";
 import { ThemeMode } from "./theme";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -10,6 +14,9 @@ export type Task = {
   done: boolean;
   date: string;
   quiz?: { q: string; a: string }[];
+  archived?: boolean;
+  quizIndex?: number;
+  quickSteps?: number;
 };
 
 export type ChallengeState = {
@@ -19,6 +26,7 @@ export type ChallengeState = {
 };
 
 export type State = {
+  storageRevision?: number;
   goal: string;
   due: string;
   level?: number;
@@ -30,10 +38,18 @@ export type State = {
   lastStreakDate?: string;
   energy?: number;
   focusMinutes?: number;
+  focusSessions?: number;
+  focusSession?: FocusSession;
+  lastPlanDay?: string;
+  savedExchanges?: Exchange[];
+  quickSession?: QuickSession;
   challenge: ChallengeState;
 };
 
+export type Exchange = { id: string; question: string; answer: string };
+
 export type Settings = {
+  coachStyle?: "direct" | "supportive";
   schedule: Partial<Record<typeof scheduleKeys[number], string>>;
   language: Lang;
   themeMode: ThemeMode;
@@ -50,12 +66,12 @@ export type Settings = {
 
 const KEY = "ironwill_state_v2";
 const SETTINGS_KEY = "ironwill_settings_v2";
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = localDay;
 
 export const addDays = (days: number) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localDay(d);
 };
 
 export const CHALLENGE_DAYS: Record<Lang, string[]> = {
@@ -221,6 +237,7 @@ export const initial: State = {
   streak: 0,
   energy: 3,
   focusMinutes: 0,
+  focusSessions: 0,
   challenge: { joined: false, day: 1 },
 };
 
@@ -331,16 +348,12 @@ export function buildBehaviorInsights(tasks: Task[], lang: Lang): string[] {
 }
 
 export async function loadState(): Promise<State> {
-  const raw = await AsyncStorage.getItem(KEY);
-  const parsed = raw ? { ...initial, ...JSON.parse(raw) } : initial;
-  return normalizeStreak({
-    ...parsed,
-    challenge: { ...initial.challenge, ...(parsed.challenge || {}) },
+  const state = await restoreState(async () => {
+    const raw = await AsyncStorage.getItem(KEY);
+    const parsed = raw ? { ...initial, ...JSON.parse(raw) } : initial;
+    return { ...parsed, challenge: { ...initial.challenge, ...parsed.challenge } };
   });
-}
-
-export async function saveState(s: State) {
-  await AsyncStorage.setItem(KEY, JSON.stringify(s));
+  return normalizeStreak(state);
 }
 
 export async function loadSettings(): Promise<Settings> {

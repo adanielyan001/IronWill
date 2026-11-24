@@ -1,19 +1,26 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Lang } from "../../lib/i18n";
 import { makeStyles } from "../../lib/theme";
 import { Task, screenCopy } from "../../lib/home";
 import { Button } from "./Shared";
 
-export function TaskQuiz({questions, lang, styles, accent}: {
+export function TaskQuiz({questions, lang, styles, accent, initialIndex = -1, onMove}: {
+  initialIndex?: number; onMove?: (index: number) => Promise<boolean>;
   questions: NonNullable<Task["quiz"]>; lang: Lang; styles: ReturnType<typeof makeStyles>; accent: string;
 }) {
-  const [index, setIndex] = useState(-1);
+  const [index, setIndex] = useState(Math.max(-1, Math.min(questions.length, initialIndex)));
   const [answer, setAnswer] = useState("");
   const [revealed, setRevealed] = useState(false);
   const labels = screenCopy[lang];
-  function move(next: number) {
-    setIndex(next);
+  const moving = useRef(false);
+  async function move(next: number) {
+    if (moving.current) return;
+    moving.current = true;
+    try {
+      if (onMove && !await onMove(next)) return;
+      setIndex(next);
+    } finally { moving.current = false; }
     setAnswer("");
     setRevealed(false);
   }

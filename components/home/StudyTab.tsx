@@ -3,25 +3,62 @@ import { Alert, Pressable, Text, TextInput, View } from "react-native";
 import { Lang, tr } from "../../lib/i18n";
 import { AppColors, makeStyles } from "../../lib/theme";
 import { ai } from "../../lib/ai";
+import { cardReviews, recordEvent } from "../../lib/history";
+import { featureCopy } from "../../lib/featureCopy";
 import { studyCopy } from "../../lib/studyCopy";
 import { deleteDeck, Flashcard, loadDecks, renameDeck, SavedDeck, saveDeck, validCards } from "../../lib/studyDecks";
 import { Card, Button } from "./Shared";
 
 type Props = { lang: Lang; styles: ReturnType<typeof makeStyles>; colors: AppColors; accent: string };
 
-function Review({ cards, title, styles, colors, accent }: Omit<Props, "lang"> & { cards: Flashcard[]; title: string }) {
+function Review({ cards, title, styles, colors, accent, lang, deckId }: Props & { cards: Flashcard[]; title: string; deckId?: string }) {
+  const [ratings, setRatings] = useState<Record<number, boolean>>({});
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const [writing, setWriting] = useState(false);
+  const lock = useRef(false);
+  const copy = featureCopy[lang];
+  useEffect(() => {
+    if (!deckId) return;
+    let active = true;
+    cardReviews(deckId).then(rows => {
+      if (!active) return;
+      const latest: Record<number, boolean> = {};
+      for (const row of rows) {
+        const { index, remembered } = JSON.parse(row.data);
+        latest[index] = remembered;
+      }
+      setRatings(latest);
+      setStatus("ready");
+    }).catch(() => { if (active) setStatus("error"); });
+    return () => { active = false; };
+  }, [deckId, attempt]);
+
+  async function grade(index: number, remembered: boolean) {
+    if (!deckId || lock.current || status !== "ready") return;
+    lock.current = true;
+    setWriting(true);
+    try {
+      await recordEvent({ kind: "card.review", subject: deckId, data: { index, remembered } });
+      setRatings(prev => ({ ...prev, [index]: remembered }));
+      setRevealed(prev => ({ ...prev, [index]: false }));
+    } catch { Alert.alert("IronWill", studyCopy[lang].writeError); }
+    finally { lock.current = false; setWriting(false); }
+  }
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
   const count = Object.values(revealed).filter(Boolean).length;
   return (
     <Card title={`${title} · ${count}/${cards.length}`} styles={styles}>
+      {deckId && status === "ready" && <Text style={styles.text}>{copy.progress} · {Object.values(ratings).filter(Boolean).length}/{cards.length}</Text>}
+      {deckId && status === "error" && <Button title={copy.retry} styles={styles} accent={accent} onPress={() => { setStatus("loading"); setAttempt(n => n + 1); }} />}
       {cards.map((card, i) => {
         const open = !!revealed[i];
         return (
-          <Pressable key={i} accessibilityRole="button" accessibilityState={{ expanded: open }}
+          <View key={i}><Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
             onPress={() => setRevealed(prev => ({ ...prev, [i]: !prev[i] }))}
             style={[styles.flashcard, { borderColor: open ? accent : colors.border, backgroundColor: open ? colors.soft : colors.input }]}>
             <View style={styles.flashHead}>
-              <Text style={[styles.flashBadge, { color: accent }]}>#{i + 1}</Text>
+              <Text style={[styles.flashBadge, { color: accent }]}>#{i + 1} {ratings[i] === undefined ? "" : ratings[i] ? "✓" : "↻"}</Text>
               <Text style={styles.small}>{open ? "▴" : "▾"}</Text>
             </View>
             <Text style={[styles.taskTitle, { color: open ? colors.softText : colors.text }]}>{card.q}</Text>
@@ -29,6 +66,10 @@ function Review({ cards, title, styles, colors, accent }: Omit<Props, "lang"> & 
               <Text style={[styles.text, { color: colors.softText }]}>{card.a}</Text>
             </View>}
           </Pressable>
+          {deckId && open && status === "ready" && <View style={styles.presetRow}>
+            {[false, true].map(remembered => <Button key={String(remembered)} styles={styles} accent={accent}
+              title={remembered ? copy.remembered : copy.again} disabled={writing} onPress={() => grade(i, remembered)} />)}
+          </View>}</View>
         );
       })}
     </Card>
@@ -120,7 +161,7 @@ export function StudyTab({ lang, styles, colors, accent }: Props) {
         <Button {...shared} title={copy.remove} onPress={() => edit("delete")} />
       </>}
     </Card>
-    <Review key={deck.id} {...shared} colors={colors} cards={deck.cards} title={copy.cards} />
+    <Review lang={lang} deckId={deck.id} key={deck.id} {...shared} colors={colors} cards={deck.cards} title={copy.cards} />
   </>;
 
   return <>
@@ -146,7 +187,7 @@ export function StudyTab({ lang, styles, colors, accent }: Props) {
       {action === "save" ? <Card styles={styles} title={copy.saveDeck}>{editor}</Card> :
         <Button {...shared} disabled={busy || saved || status !== "ready"} title={saved ? copy.saved : copy.saveDeck}
           onPress={() => edit("save", draft.suggestion)} />}
-      <Review key={draft.generation} {...shared} colors={colors} cards={draft.cards} title={copy.cards} />
+      <Review lang={lang} key={draft.generation} {...shared} colors={colors} cards={draft.cards} title={copy.cards} />
     </>}
     <Card title={copy.library} styles={styles}>
       {status === "loading" && <Text style={styles.small}>{copy.loading}</Text>}
