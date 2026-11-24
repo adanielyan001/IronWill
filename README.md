@@ -32,21 +32,24 @@ Coach lets you save or forget individual exchanges and choose a coaching style. 
 
 SQLite stores task records, app progress, focus deadlines and indexed activity events. The first successful startup imports the previous app state in a transaction. Existing decks and settings continue to use their original storage keys. The focus timer checks its deadline on launch and foregrounding and credits an expired session once.
 
-## AI proxy setup
+## AI service setup for the developer
 
-Use Node 24 for the server and regression tests. From the server directory on Windows, run
+IronWill obtains a short-lived guest session automatically when someone uses an AI feature. The backend calls Groq or Gemini using the app operator’s provider key. Goal setup and Settings require no AI credentials, and onboarding saves the goal even when AI is unavailable.
 
-```powershell
-npm ci
-Copy-Item .env.example .env
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-```
+### Expo Go on a phone
 
-In `server/.env` set `GROQ_API_KEY` or `GEMINI_API_KEY` to a fresh provider key. Set `AI_ACCESS_TOKENS` to a comma-separated list of independently issued device tokens, each at least 32 characters long. The command above generates one token. Start the proxy with `npm start`. Removing a token from the list and restarting revokes that device's access.
+1. Install Node 24, run `npm ci` and `npm ci --prefix server` in the project root, and install `cloudflared`. On Windows, use `winget install --id Cloudflare.cloudflared --exact`.
+2. Copy `server/.env.example` to `server/.env` if the latter is missing. Set `GROQ_API_KEY` or `GEMINI_API_KEY` there to a fresh provider key.
+3. Run `npm run ai:phone` from the project root. It starts the proxy on loopback, tunnels that service over HTTPS, and starts Expo with the tunnel origin. Scan the Expo QR code from the same network and leave the terminal running. Each new run configures the new address automatically. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 
-The proxy listens on loopback by default. Terminate HTTPS on a reverse proxy in front of it. For browser clients, list the allowed app origins in `ALLOWED_ORIGINS`. In the project root, copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_AI_PROXY_URL` to the HTTPS proxy origin. Restart Expo or rebuild after changing the URL. A development client on the same host can use an HTTP loopback URL.
+### Released app
 
-Enter the issued device token in goal setup or Settings and tap **Connect**. Native builds store it in the OS credential store. Web sessions keep it in memory until reload. Rebuild native development clients to include SQLite and SecureStore. Serve web exports over HTTPS with the SQLite worker and its WebAssembly asset. Configure the hosting headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` for cross-origin isolation.
+Run `npm ci` and `npm start` in `server/` behind an HTTPS reverse proxy. Set the provider key and `AI_GUEST_ACCESS=true` in the server environment. Set `EXPO_PUBLIC_AI_PROXY_URL` to that HTTPS origin when building the app. For a web client on another origin, set `ALLOWED_ORIGINS` on the proxy.
+
+Guest access is opt-in on the standalone server. Sessions expire after an hour. The proxy limits new sessions by connection address and limits guest AI calls to 20 per session per minute, 30 per minute across sessions, and 500 per UTC day per running server process. Restarting the server resets in-memory limits and sessions. Configure the provider account’s spending limits for a production deployment. Existing explicitly configured device tokens remain valid for older clients.
+
+Serve web exports over HTTPS with the SQLite worker and its WebAssembly asset. Configure the hosting headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` for cross-origin isolation.
+
 
 ### Credential audit
 

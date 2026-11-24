@@ -24,8 +24,7 @@ import { commitState, StateConflict, recentEvents, type EventInput, type History
 import { localDay, replaceDayPlan, dailyTasks } from "../lib/planner";
 import { completeExpiredFocus } from "../lib/focus";
 import { featureCopy, eventLabel } from "../lib/featureCopy";
-import { ProxyAccessField } from "../components/home/ProxyAccessField";
-import { ai } from "../lib/ai";
+import { ai, AIUnavailable } from "../lib/ai";
 import { LANGS, Lang, tr } from "../lib/i18n";
 import { AppColors, contrastText, createThemeTokens, hslToHex, makeStyles } from "../lib/theme";
 import { type State, type Task, type Exchange, type Settings, addDays, today, calcLevel, initial, defaultSettings, loadState,
@@ -675,7 +674,9 @@ export default function Home() {
         return { ...base, goal: targetGoal.trim(), due: targetDue.trim(), lastPlanDay: requestedDay, tasks };
       }, { kind: "plan.generated", data: { date: requestedDay } });
     } catch (e: any) {
-      Alert.alert("AI", e?.message || tr(targetLang, "planError"));
+      if (!onlyIfMissing || !(e instanceof AIUnavailable)) {
+        Alert.alert("AI", e?.message || tr(targetLang, "planError"));
+      }
       return false;
     } finally {
       planning.current = false;
@@ -1394,16 +1395,13 @@ export default function Home() {
         initialDue={s.due}
         loading={loading}
         onFinish={async (chosenGoal, chosenDue, chosenLang) => {
-          const ok = await generatePlanForGoal(
-            chosenGoal,
-            chosenDue,
-            chosenLang
-          );
-          if (ok) {
-            await AsyncStorage.setItem(ONBOARDING_KEY, "1");
-            await AsyncStorage.setItem("ironwill_language_selected", "1");
-            setOnboardingOpen(false);
-          }
+          if (!chosenGoal.trim() || !chosenDue.trim()) return;
+          attemptedDay.current = today();
+          const saved = await update(base => ({ ...base, goal: chosenGoal.trim(), due: chosenDue.trim() }));
+          if (!saved) return;
+          await AsyncStorage.multiSet([[ONBOARDING_KEY, "1"], ["ironwill_language_selected", "1"]]);
+          setOnboardingOpen(false);
+          await generatePlanForGoal(chosenGoal, chosenDue, chosenLang);
         }}
         colors={colors}
         accent={accent}
@@ -1956,7 +1954,6 @@ function OnboardingGate({
                   ]}
                 />
 
-                <ProxyAccessField lang={lang} colors={colors} />
                 <View style={gateStyles.actionsRow}>
                   <Pressable
                     disabled={loading}
@@ -2115,7 +2112,6 @@ function SettingsModal({
             </View>
           </View>
 
-          <ProxyAccessField lang={lang} colors={colors} />
           <Section title={screenCopy[lang].schedule} colors={colors} />
           {scheduleKeys.map((key) => (
             <ScheduleField key={key} label={screenCopy[lang][key]} lang={lang}

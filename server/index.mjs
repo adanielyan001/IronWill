@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import express from "express";
 import cors from "cors";
@@ -43,17 +43,60 @@ export function createApp(env = process.env, provider = askProvider) {
   const tokens = (env.AI_ACCESS_TOKENS ?? "").split(",").map(s => s.trim()).filter(s => s.length >= 32).map(digest);
   const origins = (env.ALLOWED_ORIGINS ?? "").split(",").map(s => s.trim()).filter(Boolean);
   const quotas = new Map();
+  const guests = new Map();
+  const issuances = new Map();
+  let minute = -1;
+  let day = -1;
+  let guestMinuteCalls = 0;
+  let guestDailyCalls = 0;
+  const guestAccess = env.AI_GUEST_ACCESS === "true";
+  const configured = Boolean(env.GROQ_API_KEY || env.GEMINI_API_KEY);
+  function refreshWindows(now) {
+    if (minute !== Math.floor(now / 60000)) {
+      minute = Math.floor(now / 60000);
+      guestMinuteCalls = 0;
+      issuances.clear();
+      for (const [key, session] of guests) if (session.expiresAt <= now) guests.delete(key);
+    }
+    if (day !== Math.floor(now / 86400000)) {
+      day = Math.floor(now / 86400000);
+      guestDailyCalls = 0;
+    }
+  }
   const app = express();
   app.disable("x-powered-by");
   app.use(cors({ origin: origins }));
   app.get("/health", (_, res) => res.json({ ok: true }));
+  app.post("/session", (req, res) => {
+    if (!guestAccess || !configured) return res.sendStatus(503);
+    const now = Date.now();
+    refreshWindows(now);
+    const source = req.socket.remoteAddress;
+    const issued = issuances.get(source) ?? 0;
+    if (issued >= 20 || guests.size >= 1000 || guestDailyCalls >= 500) return res.sendStatus(429);
+    const token = randomBytes(32).toString("base64url");
+    const expiresAt = now + 3600000;
+    guests.set(digest(token).toString("hex"), { expiresAt, used: 0, minute });
+    issuances.set(source, issued + 1);
+    return res.set("Cache-Control", "no-store").json({ token, expiresAt });
+  });
   app.post("/ai", (req, res, next) => {
-    if (!tokens.length || !(env.GROQ_API_KEY || env.GEMINI_API_KEY)) return res.sendStatus(503);
+    if ((!tokens.length && !guestAccess) || !configured) return res.sendStatus(503);
     const bearer = /^Bearer (\S+)$/.exec(req.get("authorization") ?? "");
     const hash = bearer && digest(bearer[1]);
     const identity = hash ? tokens.findIndex(token => timingSafeEqual(hash, token)) : -1;
-    if (identity < 0) return res.sendStatus(401);
     const now = Date.now();
+    if (identity < 0) {
+      refreshWindows(now);
+      const session = hash && guests.get(hash.toString("hex"));
+      if (!session || session.expiresAt <= now) return res.sendStatus(401);
+      if (session.minute !== minute) { session.minute = minute; session.used = 0; }
+      if (session.used >= 20 || guestMinuteCalls >= 30 || guestDailyCalls >= 500) return res.sendStatus(429);
+      session.used++;
+      guestMinuteCalls++;
+      guestDailyCalls++;
+      return next();
+    }
     let quota = quotas.get(identity);
     if (!quota || now >= quota.until) quotas.set(identity, quota = { until: now + 60000, used: 0 });
     if (++quota.used > 20) return res.sendStatus(429);
