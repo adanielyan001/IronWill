@@ -3380,3 +3380,20 @@ const modalStyles = StyleSheet.create({
     borderWidth: 3,
     borderColor: "#fff",
     marginLeft: -13,
+  },
+  miniTrack: {
+    height: 8,
+    borderRadius: 8,
+    backgroundColor: "#e7e5e4",
+    marginVertical: 10,
+    position: "relative",
+  },
+  miniThumb: {
+    position: "absolute",
+    top: -5,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    marginLeft: -9,
+  },
+});
