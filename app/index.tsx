@@ -597,8 +597,10 @@ async function saveSettings(s: Settings) {
 function FadeSlideIn({
   delay = 0,
   children,
+  onLayout,
 }: {
   delay?: number;
+  onLayout?: React.ComponentProps<typeof View>["onLayout"];
   children: React.ReactNode;
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
@@ -624,7 +626,7 @@ function FadeSlideIn({
   }, [delay, opacity, translateY]);
 
   return (
-    <Animated.View style={{ opacity, transform: [{ translateY }] }}>
+    <Animated.View onLayout={onLayout} style={{ opacity, transform: [{ translateY }] }}>
       {children}
     </Animated.View>
   );
@@ -759,6 +761,8 @@ export default function Home() {
   const [settingsPage, setSettingsPage] = useState<"general" | "gps" | null>(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
 
+  const pageScroll = useRef<ScrollView>(null);
+  const focusSectionY = useRef(0);
   const progressAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -1117,6 +1121,7 @@ export default function Home() {
       </View>
 
       <ScrollView
+        ref={pageScroll}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: 112 + insets.bottom },
@@ -1313,9 +1318,8 @@ export default function Home() {
             <FadeSlideIn delay={110}>
               <View style={styles.quickActions}>
                 <Pressable
-                  onPress={() =>
-                    setFocusLeft(focusLeft !== null ? null : focusDur * 60)
-                  }
+                  accessibilityRole="button"
+                  onPress={() => pageScroll.current?.scrollTo({ y: focusSectionY.current, animated: true })}
                   style={[
                     styles.quickAction,
                     { backgroundColor: colors.card, borderColor: colors.border },
@@ -1458,7 +1462,10 @@ export default function Home() {
               </Card>
             </FadeSlideIn>
 
-            <FadeSlideIn delay={260}>
+            <FadeSlideIn
+              delay={260}
+              onLayout={(event) => { focusSectionY.current = event.nativeEvent.layout.y; }}
+            >
               <Card title={copy.focusTitle} styles={styles}>
                 <Text style={styles.text}>{copy.focusDesc}</Text>
                 <View style={[styles.presetRow, { marginTop: 10 }]}>
