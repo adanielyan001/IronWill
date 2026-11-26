@@ -2,6 +2,17 @@ import "../lib/location";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { useEffect } from "react";
+import * as Notifications from "expo-notifications";
+import {
+  configureNotifications,
+  initializeNotifications,
+  registerNotificationActions,
+  completeAICall,
+  snoozeAICall,
+  getAICall,
+} from "../modules/ai-calls";
+
 
 export default function Layout() {
   return (
