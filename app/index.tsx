@@ -95,7 +95,7 @@ const localDateKey = (date: Date) => {
 const addDays = (days: number) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return localDateKey(d);
+  return d.toISOString().slice(0, 10);
 };
 
 const shiftDate = (isoDate: string, deltaDays: number) => {
@@ -105,6 +105,8 @@ const shiftDate = (isoDate: string, deltaDays: number) => {
   base.setDate(base.getDate() + deltaDays);
   return localDateKey(base);
 };
+
+const deadlineInDays = (days: number) => shiftDate(localDateKey(new Date()), days);
 
 const formatDeadlineMeta = (isoDate: string, lang: Lang) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
@@ -704,7 +706,7 @@ function DeadlineSelector({
           { label: "+14d", days: 14 },
           { label: "+30d", days: 30 },
         ].map((p) => {
-          const target = addDays(p.days);
+          const target = deadlineInDays(p.days);
           const active = value === target;
           return (
             <Pressable
@@ -2123,7 +2125,7 @@ function OnboardingGate({
 }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [goalText, setGoalText] = useState(initialGoal);
-  const [dueText, setDueText] = useState(initialDue || addDays(7));
+  const [dueText, setDueText] = useState(initialDue || deadlineInDays(7));
   const [draftSchedule, setDraftSchedule] = useState<Settings["schedule"]>(
     settings.schedule || {}
   );
@@ -2137,7 +2139,7 @@ function OnboardingGate({
     if (!visible) return;
     setStep(1);
     setGoalText(initialGoal);
-    setDueText(initialDue || addDays(7));
+    setDueText(initialDue || deadlineInDays(7));
     setDraftSchedule(settings.schedule || {});
     cardOpacity.setValue(0);
     cardScale.setValue(0.92);
@@ -2440,14 +2442,14 @@ function SettingsModal({
 }) {
   const [local, setLocal] = useState(settings);
   const [goalDraft, setGoalDraft] = useState(currentGoal);
-  const [dueDraft, setDueDraft] = useState(currentDue || addDays(7));
+  const [dueDraft, setDueDraft] = useState(currentDue || deadlineInDays(7));
   const [pickerKey, setPickerKey] = useState<ScheduleKey | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
 
   useEffect(() => {
     setLocal(settings);
     setGoalDraft(currentGoal);
-    setDueDraft(currentDue || addDays(7));
+    setDueDraft(currentDue || deadlineInDays(7));
   }, [settings, currentGoal, currentDue, open]);
 
   const copy = UI_COPY[lang] || UI_COPY.en;
