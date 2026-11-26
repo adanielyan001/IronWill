@@ -86,10 +86,16 @@ const SETTINGS_KEY = "ironwill_settings_v2";
 const ONBOARDING_KEY = "ironwill_onboarding_done_v1";
 const today = () => new Date().toISOString().slice(0, 10);
 
+const localDateKey = (date: Date) => {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+};
+
 const addDays = (days: number) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localDateKey(d);
 };
 
 const shiftDate = (isoDate: string, deltaDays: number) => {
@@ -97,7 +103,7 @@ const shiftDate = (isoDate: string, deltaDays: number) => {
     ? new Date(`${isoDate}T00:00:00`)
     : new Date();
   base.setDate(base.getDate() + deltaDays);
-  return base.toISOString().slice(0, 10);
+  return localDateKey(base);
 };
 
 const formatDeadlineMeta = (isoDate: string, lang: Lang) => {
@@ -105,7 +111,7 @@ const formatDeadlineMeta = (isoDate: string, lang: Lang) => {
     return { readable: isoDate || "—", badge: "" };
   }
   const target = new Date(`${isoDate}T00:00:00`);
-  const now = new Date(`${today()}T00:00:00`);
+  const now = new Date(`${localDateKey(new Date())}T00:00:00`);
   const diffDays = Math.round((target.getTime() - now.getTime()) / 86400000);
   const locale = lang === "ru" ? "ru-RU" : lang === "hy" ? "hy-AM" : "en-US";
   const readable = target.toLocaleDateString(locale, {
@@ -748,7 +754,7 @@ export default function Home() {
   const [focusLeft, setFocusLeft] = useState<number | null>(null);
 
   const [tab, setTab] = useState<TabKey>("today");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<"general" | "gps" | null>(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   const progressAnim = useRef(new Animated.Value(0)).current;
@@ -1089,7 +1095,15 @@ export default function Home() {
             <Text style={styles.xpBadgeLabel}>XP</Text>
           </Pressable>
           <Pressable
-            onPress={() => setSettingsOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={tr(lang, "gpsTitle")}
+            onPress={() => setSettingsPage("gps")}
+            style={[styles.gear, { borderColor: colors.border, backgroundColor: colors.card }]}
+          >
+            <Text style={{ fontSize: 18 }}>📍</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setSettingsPage("general")}
             style={[
               styles.gear,
               { borderColor: colors.border, backgroundColor: colors.card },
@@ -1295,37 +1309,37 @@ export default function Home() {
             </FadeSlideIn>
 
             <FadeSlideIn delay={110}>
-              <View style={styles.quickRow}>
+              <View style={styles.quickActions}>
                 <Pressable
                   onPress={() =>
                     setFocusLeft(focusLeft !== null ? null : focusDur * 60)
                   }
                   style={[
-                    styles.quickActionBtn,
+                    styles.quickAction,
                     { backgroundColor: colors.card, borderColor: colors.border },
                   ]}
                 >
-                  <Text style={{ fontSize: 16 }}>🎯</Text>
+                  <Text style={styles.quickActionIcon}>🎯</Text>
                   <Text style={styles.quickActionText}>{copy.quickFocus}</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setTab("coach")}
                   style={[
-                    styles.quickActionBtn,
+                    styles.quickAction,
                     { backgroundColor: colors.card, borderColor: colors.border },
                   ]}
                 >
-                  <Text style={{ fontSize: 16 }}>💬</Text>
+                  <Text style={styles.quickActionIcon}>💬</Text>
                   <Text style={styles.quickActionText}>{copy.quickCoach}</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setRecoveryOpen(true)}
                   style={[
-                    styles.quickActionBtn,
+                    styles.quickAction,
                     { backgroundColor: colors.card, borderColor: colors.border },
                   ]}
                 >
-                  <Text style={{ fontSize: 16 }}>🛟</Text>
+                  <Text style={styles.quickActionIcon}>🛟</Text>
                   <Text style={styles.quickActionText}>
                     {copy.quickRecovery}
                   </Text>
@@ -1612,7 +1626,7 @@ export default function Home() {
               styles={styles}
               colors={colors}
               accent={accent}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={() => setSettingsPage("general")}
             />
           </FadeSlideIn>
         )}
@@ -1722,8 +1736,9 @@ export default function Home() {
       </Modal>
 
       <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        open={settingsPage !== null}
+        gpsOnly={settingsPage === "gps"}
+        onClose={() => setSettingsPage(null)}
         settings={settings}
         update={updateSettings}
         currentGoal={s.goal}
@@ -2308,13 +2323,20 @@ function OnboardingGate({
                   accent={accent}
                 />
 
-                <ScheduleField
-                  schedule={draftSchedule}
-                  onOpen={(k) => setPickerKey(k)}
-                  lang={lang}
-                  colors={colors}
-                  accent={accent}
-                />
+                <Section title={screenCopy[lang].schedule} colors={colors} />
+                {scheduleKeys.map((key) => (
+                  <ScheduleField
+                    key={key}
+                    label={screenCopy[lang][key]}
+                    value={draftSchedule?.[key] || ""}
+                    lang={lang}
+                    colors={colors}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPickerKey(key);
+                    }}
+                  />
+                ))}
 
                 <View style={gateStyles.actionsRow}>
                   <Pressable
@@ -2368,11 +2390,13 @@ function OnboardingGate({
 
       {pickerKey && (
         <SchedulePicker
-          field={pickerKey}
-          value={draftSchedule[pickerKey]}
-          onChange={(val) =>
-            setDraftSchedule((prev) => ({ ...prev, [pickerKey]: val }))
-          }
+          key={pickerKey}
+          name={pickerKey}
+          value={draftSchedule?.[pickerKey] || ""}
+          onApply={(value) => {
+            setDraftSchedule((prev) => ({ ...prev, [pickerKey]: value }));
+            setPickerKey(null);
+          }}
           onClose={() => setPickerKey(null)}
           lang={lang}
           colors={colors}
@@ -2385,6 +2409,7 @@ function OnboardingGate({
 
 function SettingsModal({
   open,
+  gpsOnly,
   onClose,
   settings,
   update,
@@ -2397,6 +2422,7 @@ function SettingsModal({
   accent,
 }: {
   open: boolean;
+  gpsOnly: boolean;
   onClose: () => void;
   settings: Settings;
   update: (s: Settings) => Promise<void>;
@@ -2468,355 +2494,367 @@ function SettingsModal({
   };
 
   return (
-    <Modal visible={open} animationType="slide" presentationStyle="pageSheet">
+    <Modal visible={open} onRequestClose={onClose} animationType="slide" presentationStyle="pageSheet">
       <SafeAreaView style={[{ flex: 1, backgroundColor: colors.bg }]}>
         <View style={modalStyles.head}>
           <Text style={[modalStyles.title, { color: colors.text }]}>
-            {tr(lang, "settingsTitle")}
+            {tr(lang, gpsOnly ? "gpsTitle" : "settingsTitle")}
           </Text>
           <Pressable onPress={onClose}>
             <Text style={{ fontSize: 28, color: colors.muted }}>×</Text>
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-          <Section title={tr(lang, "goalDeadline")} colors={colors} />
-          <TextInput
-            value={goalDraft}
-            onChangeText={setGoalDraft}
-            placeholder={tr(lang, "goalPlaceholder")}
-            placeholderTextColor={colors.muted}
-            style={[
-              modalStyles.input,
-              {
-                color: colors.text,
-                borderColor: colors.border,
-                backgroundColor: colors.input || colors.card,
-                marginBottom: 10,
-              },
-            ]}
-          />
-
-          <DeadlineSelector
-            value={dueDraft}
-            onChange={setDueDraft}
-            lang={lang}
-            colors={colors}
-            accent={accent}
-          />
-
-          <ScheduleField
-            schedule={local.schedule || {}}
-            onOpen={(k) => setPickerKey(k)}
-            lang={lang}
-            colors={colors}
-            accent={accent}
-          />
-
-          <Pressable
-            disabled={generatingPlan}
-            onPress={async () => {
-              await update(local);
-              const ok = await onUpdateGoal(
-                goalDraft,
-                dueDraft,
-                local.schedule
-              );
-              if (ok) onClose();
-            }}
-            style={[
-              modalStyles.action,
-              {
-                borderColor: accent,
-                backgroundColor: colors.soft,
-                alignItems: "center",
-                opacity: generatingPlan ? 0.5 : 1,
-              },
-            ]}
-          >
-            <Text style={{ color: colors.softText, fontWeight: "800" }}>
-              {generatingPlan
-                ? tr(lang, "aiThinking")
-                : `✨ ${copy.updateGoalBtn}`}
-            </Text>
-          </Pressable>
-
-          <Section title={tr(lang, "language")} colors={colors} />
-          <View style={modalStyles.wrap}>
-            {LANGS.map((x) => {
-              const active = x.code === local.language;
-              return (
-                <Pressable
-                  key={x.code}
-                  onPress={() => setLocal({ ...local, language: x.code })}
-                  style={[
-                    modalStyles.choice,
-                    {
-                      borderColor: active ? accent : colors.border,
-                      backgroundColor: active ? colors.soft : colors.card,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{ color: active ? colors.softText : colors.text }}
-                  >
-                    {x.native}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Section title={tr(lang, "appearance")} colors={colors} />
-          <View style={modalStyles.wrap}>
-            {(
-              [
-                ["system", tr(lang, "system")],
-                ["light", tr(lang, "light")],
-                ["dark", tr(lang, "dark")],
-              ] as const
-            ).map(([k, label]) => {
-              const active = local.themeMode === k;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => setLocal({ ...local, themeMode: k })}
-                  style={[
-                    modalStyles.choice,
-                    {
-                      borderColor: active ? accent : colors.border,
-                      backgroundColor: active ? colors.soft : colors.card,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{ color: active ? colors.softText : colors.text }}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Section title={tr(lang, "accent")} colors={colors} />
-          <Text style={[modalStyles.hint, { color: colors.muted }]}>
-            {tr(lang, "accentHint")}
-          </Text>
-          <HueSlider
-            value={local.accentHue}
-            onChange={(v) => setLocal({ ...local, accentHue: v })}
-          />
-          <View
-            style={[
-              modalStyles.preview,
-              { backgroundColor: hslToHex(local.accentHue, 82, 50) },
-            ]}
-          >
-            <Text style={{ color: "#fff", fontWeight: "800" }}>IronWill</Text>
-          </View>
-
-          <Section title={tr(lang, "reminders")} colors={colors} />
-          <Toggle
-            label={tr(lang, "notifications")}
-            value={local.notifications}
-            onChange={async (v) => {
-              setLocal({ ...local, notifications: v });
-              if (v) await Notifications.requestPermissionsAsync();
-            }}
-            colors={colors}
-            accent={accent}
-          />
-          <View style={{ height: 10 }} />
-          <Text style={[modalStyles.label, { color: colors.text }]}>
-            {tr(lang, "callMode")}
-          </Text>
-          <View style={modalStyles.wrap}>
-            <Pressable
-              onPress={() =>
-                setLocal({ ...local, reminderMode: "notification" })
-              }
-              style={[
-                modalStyles.choice,
-                {
-                  borderColor:
-                    local.reminderMode === "notification"
-                      ? accent
-                      : colors.border,
-                  backgroundColor:
-                    local.reminderMode === "notification"
-                      ? colors.soft
-                      : colors.card,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color:
-                    local.reminderMode === "notification"
-                      ? colors.softText
-                      : colors.text,
-                }}
-              >
-                {tr(lang, "notificationMode")}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setLocal({ ...local, reminderMode: "voice" })}
-              style={[
-                modalStyles.choice,
-                {
-                  borderColor:
-                    local.reminderMode === "voice" ? accent : colors.border,
-                  backgroundColor:
-                    local.reminderMode === "voice" ? colors.soft : colors.card,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color:
-                    local.reminderMode === "voice"
-                      ? colors.softText
-                      : colors.text,
-                }}
-              >
-                {tr(lang, "voiceMode")}
-              </Text>
-            </Pressable>
-          </View>
-          {local.reminderMode === "voice" && (
-            <Text style={[modalStyles.hint, { color: colors.muted }]}>
-              {tr(lang, "voiceModeHint")}
-            </Text>
-          )}
-
-          <Section title={tr(lang, "gpsTitle")} colors={colors} />
-          <Text style={[modalStyles.hint, { color: colors.muted }]}>
-            {tr(lang, "gpsText")}
-          </Text>
-          <Toggle
-            label={tr(lang, "gpsEnable")}
-            value={local.gpsEnabled}
-            onChange={(v) => setLocal({ ...local, gpsEnabled: v })}
-            colors={colors}
-            accent={accent}
-          />
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-            <Pressable
-              onPress={setHome}
-              style={[
-                modalStyles.action,
-                {
-                  flex: 1,
-                  marginTop: 0,
-                  borderColor: colors.border,
-                  backgroundColor: colors.card,
-                },
-              ]}
-            >
-              <Text style={{ color: colors.text, fontWeight: "700" }}>
-                📍 {local.homeLat ? tr(lang, "homeSet") : tr(lang, "setHome")}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setMapOpen(true)}
-              style={[
-                modalStyles.action,
-                {
-                  flex: 1,
-                  marginTop: 0,
-                  borderColor: accent,
-                  backgroundColor: colors.soft,
-                },
-              ]}
-            >
-              <Text style={{ color: colors.softText, fontWeight: "800" }}>
-                🗺️ {copy.openLiveMap}
-              </Text>
-            </Pressable>
-          </View>
-
-          {local.homeLat && (
+          {gpsOnly ? (
             <>
-              <Text style={[modalStyles.label, { color: colors.text }]}>
-                {tr(lang, "radius")}: {local.homeRadius} m
+              <Text style={[modalStyles.hint, { color: colors.muted }]}>
+                {tr(lang, "gpsText")}
               </Text>
-              <MiniSlider
-                min={50}
-                max={500}
-                value={local.homeRadius}
-                onChange={(v) => setLocal({ ...local, homeRadius: v })}
+              <Toggle
+                label={tr(lang, "gpsEnable")}
+                value={local.gpsEnabled}
+                onChange={(v) => setLocal({ ...local, gpsEnabled: v })}
+                colors={colors}
                 accent={accent}
               />
-              <Text style={[modalStyles.label, { color: colors.text }]}>
-                {tr(lang, "returnTime")}: {local.returnTime}
-              </Text>
-              <View style={modalStyles.wrap}>
-                {["19:00", "20:00", "21:00", "22:00"].map((tm) => (
-                  <Pressable
-                    key={tm}
-                    onPress={() => setLocal({ ...local, returnTime: tm })}
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                <Pressable
+                  onPress={setHome}
+                  style={[
+                    modalStyles.action,
+                    {
+                      flex: 1,
+                      marginTop: 0,
+                      borderColor: colors.border,
+                      backgroundColor: colors.card,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: colors.text, fontWeight: "700" }}>
+                    📍 {local.homeLat != null ? tr(lang, "homeSet") : tr(lang, "setHome")}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setMapOpen(true)}
+                  style={[
+                    modalStyles.action,
+                    {
+                      flex: 1,
+                      marginTop: 0,
+                      borderColor: accent,
+                      backgroundColor: colors.soft,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: colors.softText, fontWeight: "800" }}>
+                    🗺️ {copy.openLiveMap}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {local.homeLat != null && (
+                <>
+                  <Text style={[modalStyles.label, { color: colors.text }]}>
+                    {tr(lang, "radius")}: {local.homeRadius} m
+                  </Text>
+                  <MiniSlider
+                    min={50}
+                    max={500}
+                    value={local.homeRadius}
+                    onChange={(v) => setLocal({ ...local, homeRadius: v })}
+                    accent={accent}
+                  />
+                  <Text style={[modalStyles.label, { color: colors.text }]}>
+                    {tr(lang, "returnTime")}: {local.returnTime}
+                  </Text>
+                  <View style={modalStyles.wrap}>
+                    {["19:00", "20:00", "21:00", "22:00"].map((tm) => (
+                      <Pressable
+                        key={tm}
+                        onPress={() => setLocal({ ...local, returnTime: tm })}
+                        style={[
+                          modalStyles.choice,
+                          {
+                            borderColor:
+                              local.returnTime === tm ? accent : colors.border,
+                            backgroundColor:
+                              local.returnTime === tm ? colors.soft : colors.card,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color:
+                              local.returnTime === tm
+                                ? colors.softText
+                                : colors.text,
+                          }}
+                        >
+                          {tm}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={{ height: 8 }} />
+                  <TextInput
+                    value={local.returnTime}
+                    onChangeText={(v) => setLocal({ ...local, returnTime: v })}
+                    placeholder="20:00"
+                    placeholderTextColor={colors.muted}
                     style={[
-                      modalStyles.choice,
+                      modalStyles.input,
                       {
-                        borderColor:
-                          local.returnTime === tm ? accent : colors.border,
-                        backgroundColor:
-                          local.returnTime === tm ? colors.soft : colors.card,
+                        color: colors.text,
+                        borderColor: colors.border,
+                        backgroundColor: colors.input || colors.card,
                       },
                     ]}
-                  >
-                    <Text
-                      style={{
-                        color:
-                          local.returnTime === tm
-                            ? colors.softText
-                            : colors.text,
-                      }}
+                  />
+                  <Text style={[modalStyles.label, { color: colors.text }]}>
+                    {tr(lang, "reminder")}
+                  </Text>
+                  <TextInput
+                    value={local.reminderText}
+                    onChangeText={(v) => setLocal({ ...local, reminderText: v })}
+                    placeholder={tr(lang, "reminderPlaceholder")}
+                    placeholderTextColor={colors.muted}
+                    multiline
+                    style={[
+                      modalStyles.input,
+                      {
+                        height: 80,
+                        color: colors.text,
+                        borderColor: colors.border,
+                        backgroundColor: colors.input || colors.card,
+                      },
+                    ]}
+                  />
+                  <Text style={[modalStyles.hint, { color: colors.muted }]}>
+                    {tr(lang, "gpsRequiresBuild")}
+                  </Text>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <Section title={tr(lang, "goalDeadline")} colors={colors} />
+              <TextInput
+                value={goalDraft}
+                onChangeText={setGoalDraft}
+                placeholder={tr(lang, "goalPlaceholder")}
+                placeholderTextColor={colors.muted}
+                style={[
+                  modalStyles.input,
+                  {
+                    color: colors.text,
+                    borderColor: colors.border,
+                    backgroundColor: colors.input || colors.card,
+                    marginBottom: 10,
+                  },
+                ]}
+              />
+
+              <DeadlineSelector
+                value={dueDraft}
+                onChange={setDueDraft}
+                lang={lang}
+                colors={colors}
+                accent={accent}
+              />
+
+              <Section title={screenCopy[lang].schedule} colors={colors} />
+              {scheduleKeys.map((key) => (
+                <ScheduleField
+                  key={key}
+                  label={screenCopy[lang][key]}
+                  value={local.schedule?.[key] || ""}
+                  lang={lang}
+                  colors={colors}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setPickerKey(key);
+                  }}
+                />
+              ))}
+
+              <Pressable
+                disabled={generatingPlan}
+                onPress={async () => {
+                  await update(local);
+                  const ok = await onUpdateGoal(
+                    goalDraft,
+                    dueDraft,
+                    local.schedule
+                  );
+                  if (ok) onClose();
+                }}
+                style={[
+                  modalStyles.action,
+                  {
+                    borderColor: accent,
+                    backgroundColor: colors.soft,
+                    alignItems: "center",
+                    opacity: generatingPlan ? 0.5 : 1,
+                  },
+                ]}
+              >
+                <Text style={{ color: colors.softText, fontWeight: "800" }}>
+                  {generatingPlan
+                    ? tr(lang, "aiThinking")
+                    : `✨ ${copy.updateGoalBtn}`}
+                </Text>
+              </Pressable>
+
+              <Section title={tr(lang, "language")} colors={colors} />
+              <View style={modalStyles.wrap}>
+                {LANGS.map((x) => {
+                  const active = x.code === local.language;
+                  return (
+                    <Pressable
+                      key={x.code}
+                      onPress={() => setLocal({ ...local, language: x.code })}
+                      style={[
+                        modalStyles.choice,
+                        {
+                          borderColor: active ? accent : colors.border,
+                          backgroundColor: active ? colors.soft : colors.card,
+                        },
+                      ]}
                     >
-                      {tm}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <Text
+                        style={{ color: active ? colors.softText : colors.text }}
+                      >
+                        {x.native}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
-              <View style={{ height: 8 }} />
-              <TextInput
-                value={local.returnTime}
-                onChangeText={(v) => setLocal({ ...local, returnTime: v })}
-                placeholder="20:00"
-                placeholderTextColor={colors.muted}
-                style={[
-                  modalStyles.input,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                    backgroundColor: colors.input || colors.card,
-                  },
-                ]}
-              />
-              <Text style={[modalStyles.label, { color: colors.text }]}>
-                {tr(lang, "reminder")}
-              </Text>
-              <TextInput
-                value={local.reminderText}
-                onChangeText={(v) => setLocal({ ...local, reminderText: v })}
-                placeholder={tr(lang, "reminderPlaceholder")}
-                placeholderTextColor={colors.muted}
-                multiline
-                style={[
-                  modalStyles.input,
-                  {
-                    height: 80,
-                    color: colors.text,
-                    borderColor: colors.border,
-                    backgroundColor: colors.input || colors.card,
-                  },
-                ]}
-              />
+
+              <Section title={tr(lang, "appearance")} colors={colors} />
+              <View style={modalStyles.wrap}>
+                {(
+                  [
+                    ["system", tr(lang, "system")],
+                    ["light", tr(lang, "light")],
+                    ["dark", tr(lang, "dark")],
+                  ] as const
+                ).map(([k, label]) => {
+                  const active = local.themeMode === k;
+                  return (
+                    <Pressable
+                      key={k}
+                      onPress={() => setLocal({ ...local, themeMode: k })}
+                      style={[
+                        modalStyles.choice,
+                        {
+                          borderColor: active ? accent : colors.border,
+                          backgroundColor: active ? colors.soft : colors.card,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{ color: active ? colors.softText : colors.text }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Section title={tr(lang, "accent")} colors={colors} />
               <Text style={[modalStyles.hint, { color: colors.muted }]}>
-                {tr(lang, "gpsRequiresBuild")}
+                {tr(lang, "accentHint")}
               </Text>
+              <HueSlider
+                value={local.accentHue}
+                onChange={(v) => setLocal({ ...local, accentHue: v })}
+              />
+              <View
+                style={[
+                  modalStyles.preview,
+                  { backgroundColor: hslToHex(local.accentHue, 82, 50) },
+                ]}
+              >
+                <Text style={{ color: "#fff", fontWeight: "800" }}>IronWill</Text>
+              </View>
+
+              <Section title={tr(lang, "reminders")} colors={colors} />
+              <Toggle
+                label={tr(lang, "notifications")}
+                value={local.notifications}
+                onChange={async (v) => {
+                  setLocal({ ...local, notifications: v });
+                  if (v) await Notifications.requestPermissionsAsync();
+                }}
+                colors={colors}
+                accent={accent}
+              />
+              <View style={{ height: 10 }} />
+              <Text style={[modalStyles.label, { color: colors.text }]}>
+                {tr(lang, "callMode")}
+              </Text>
+              <View style={modalStyles.wrap}>
+                <Pressable
+                  onPress={() =>
+                    setLocal({ ...local, reminderMode: "notification" })
+                  }
+                  style={[
+                    modalStyles.choice,
+                    {
+                      borderColor:
+                        local.reminderMode === "notification"
+                          ? accent
+                          : colors.border,
+                      backgroundColor:
+                        local.reminderMode === "notification"
+                          ? colors.soft
+                          : colors.card,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color:
+                        local.reminderMode === "notification"
+                          ? colors.softText
+                          : colors.text,
+                    }}
+                  >
+                    {tr(lang, "notificationMode")}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setLocal({ ...local, reminderMode: "voice" })}
+                  style={[
+                    modalStyles.choice,
+                    {
+                      borderColor:
+                        local.reminderMode === "voice" ? accent : colors.border,
+                      backgroundColor:
+                        local.reminderMode === "voice" ? colors.soft : colors.card,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color:
+                        local.reminderMode === "voice"
+                          ? colors.softText
+                          : colors.text,
+                    }}
+                  >
+                    {tr(lang, "voiceMode")}
+                  </Text>
+                </Pressable>
+              </View>
+              {local.reminderMode === "voice" && (
+                <Text style={[modalStyles.hint, { color: colors.muted }]}>
+                  {tr(lang, "voiceModeHint")}
+                </Text>
+              )}
             </>
           )}
 
@@ -2832,14 +2870,13 @@ function SettingsModal({
 
         {pickerKey && (
           <SchedulePicker
-            field={pickerKey}
-            value={(local.schedule || {})[pickerKey]}
-            onChange={(val) =>
-              setLocal((prev) => ({
-                ...prev,
-                schedule: { ...(prev.schedule || {}), [pickerKey]: val },
-              }))
-            }
+            key={pickerKey}
+            name={pickerKey}
+            value={local.schedule?.[pickerKey] || ""}
+            onApply={(value) => {
+              setLocal((prev) => ({ ...prev, schedule: { ...prev.schedule, [pickerKey]: value } }));
+              setPickerKey(null);
+            }}
             onClose={() => setPickerKey(null)}
             lang={lang}
             colors={colors}
@@ -2849,6 +2886,7 @@ function SettingsModal({
 
         <Modal
           visible={mapOpen}
+          onRequestClose={() => setMapOpen(false)}
           animationType="slide"
           presentationStyle="fullScreen"
         >
