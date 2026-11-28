@@ -32,9 +32,6 @@ import {
   cancelTaskCalls,
 } from "../modules/ai-calls";
 
-// Configure notification presentation before the React tree is mounted.
-configureNotifications();
-
 export type Task = {
   id: string;
   title: string;
