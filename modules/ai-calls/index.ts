@@ -1,9 +1,9 @@
-export * from "./types";
-
 export {
   configureNotifications,
   initializeNotifications,
   registerNotificationActions,
+  scheduleNotification,
+  cancelNotification,
 } from "./notificationService";
 
 export {
@@ -16,3 +16,5 @@ export {
   rescheduleAICall,
   cancelTaskCalls,
 } from "./aiCallManager";
+
+export * from "./types";
