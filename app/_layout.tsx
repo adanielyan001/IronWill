@@ -13,9 +13,43 @@ import {
   getAICall,
 } from "../modules/ai-calls";
 
-
-
 export default function Layout() {
+  useEffect(() => {
+    configureNotifications();
+
+    async function initialize() {
+      try {
+        await initializeNotifications();
+        await registerNotificationActions();
+      } catch (error) {
+        console.error("AI Calls initialization error:", error);
+      }
+    }
+
+    initialize();
+
+    const subscription =
+      Notifications.addNotificationResponseReceivedListener(
+        async (response) => {
+          const data = response.notification.request.content.data as {
+            callId?: string;
+            taskId?: string;
+          };
+          const callId = data?.callId;
+          if (!callId) return;
+
+          if (response.actionIdentifier === "DONE") {
+            await getAICall(callId);
+            await completeAICall(callId);
+          } else if (response.actionIdentifier === "SNOOZE") {
+            await snoozeAICall(callId, 10);
+          }
+        }
+      );
+
+    return () => subscription.remove();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <StatusBar style="auto" />
@@ -28,30 +62,3 @@ export default function Layout() {
     </SafeAreaProvider>
   );
 }
-
-useEffect(() => {
-  configureNotifications();
-
-  async function initialize() {
-    try {
-      await initializeNotifications();
-      await registerNotificationActions();
-    } catch (error) {
-      console.error(
-        "AI Calls initialization error:",
-        error
-      );
-    }
-  }
-
-  initialize();
-
-  const subscription =
-    Notifications.addNotificationResponseReceivedListener(
-      async (response) => {
-        ...
-      }
-    );
-
-  return () => subscription.remove();
-}, []);
