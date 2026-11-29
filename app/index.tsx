@@ -1,3 +1,4 @@
+import { HueSlider } from "../components/home/HueSlider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -35,6 +36,7 @@ import {
   ScheduleKey,
   SchedulePicker,
 } from "../components/home/SchedulePicker";
+import { Button, Card, Nav } from "../components/home/Shared";
 import { TaskQuiz } from "../components/home/TaskQuiz";
 import {
   QuickSessionCard,
@@ -1652,7 +1654,7 @@ export default function Home() {
         ]}
       >
         <Nav
-          icon="📅"
+          emoji="📅"
           label={tr(lang, "today")}
           active={tab === "today"}
           onPress={() => setTab("today")}
@@ -1660,7 +1662,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="💬"
+          emoji="💬"
           label={tr(lang, "coach")}
           active={tab === "coach"}
           onPress={() => setTab("coach")}
@@ -1668,7 +1670,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="🧠"
+          emoji="🧠"
           label={tr(lang, "study")}
           active={tab === "study"}
           onPress={() => setTab("study")}
@@ -1676,7 +1678,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="🛡️"
+          emoji="🛡️"
           label={copy.profileTab}
           active={tab === "profile"}
           onPress={() => setTab("profile")}
@@ -2092,8 +2094,9 @@ function TaskRow({
           </View>
           {quizOpen && task.quiz && task.quiz.length > 0 && (
             <TaskQuiz
-              quiz={task.quiz}
-              colors={colors}
+              questions={task.quiz}
+              lang={lang}
+              styles={styles}
               accent={accent}
               onClose={() => setQuizOpen(false)}
             />
@@ -2448,6 +2451,7 @@ function SettingsModal({
   accent: string;
 }) {
   const [local, setLocal] = useState(settings);
+  const [choosingHue, setChoosingHue] = useState(false);
   const [goalDraft, setGoalDraft] = useState(currentGoal);
   const [dueDraft, setDueDraft] = useState(currentDue || deadlineInDays(7));
   const [pickerKey, setPickerKey] = useState<ScheduleKey | null>(null);
@@ -2455,6 +2459,7 @@ function SettingsModal({
 
   useEffect(() => {
     setLocal(settings);
+    setChoosingHue(false);
     setGoalDraft(currentGoal);
     setDueDraft(currentDue || deadlineInDays(7));
   }, [settings, currentGoal, currentDue, open]);
@@ -2513,7 +2518,7 @@ function SettingsModal({
             <Text style={{ fontSize: 28, color: colors.muted }}>×</Text>
           </Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        <ScrollView scrollEnabled={!choosingHue} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
           {gpsOnly ? (
             <>
               <Text style={[modalStyles.hint, { color: colors.muted }]}>
@@ -2778,8 +2783,10 @@ function SettingsModal({
                 {tr(lang, "accentHint")}
               </Text>
               <HueSlider
+                label={tr(lang, "accent")}
                 value={local.accentHue}
-                onChange={(v) => setLocal({ ...local, accentHue: v })}
+                onChange={accentHue => setLocal(current => ({ ...current, accentHue }))}
+                onDraggingChange={setChoosingHue}
               />
               <View
                 style={[
@@ -2966,70 +2973,6 @@ function Toggle({
   );
 }
 
-function HueSlider({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  const width = useRef(1);
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-      onPanResponderMove: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-    })
-  ).current;
-
-  return (
-    <View style={{ justifyContent: "center", marginVertical: 12 }}>
-      <View
-        onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
-        {...pan.panHandlers}
-        style={[modalStyles.hueTrack, { marginVertical: 0 }]}
-      >
-        {Array.from({ length: 12 }).map((_, i) => (
-          <View
-            key={i}
-            style={{
-              position: "absolute",
-              left: `${(i / 12) * 100}%`,
-              width: `${100 / 12 + 0.5}%`,
-              top: 0,
-              bottom: 0,
-              backgroundColor: hslToHex(i * 30, 82, 50),
-            }}
-          />
-        ))}
-      </View>
-      <View
-        pointerEvents="none"
-        style={[
-          modalStyles.hueThumb,
-          {
-            top: -2,
-            left: `${(value / 360) * 100}%`,
-            backgroundColor: hslToHex(value, 82, 50),
-          },
-        ]}
-      />
-    </View>
-  );
-}
 
 function MiniSlider({
   min,
@@ -3092,82 +3035,6 @@ function MiniSlider({
         ]}
       />
     </View>
-  );
-}
-
-function Card({
-  title,
-  children,
-  styles,
-}: {
-  title: string;
-  children: React.ReactNode;
-  styles: ReturnType<typeof makeStyles>;
-}) {
-  return (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Button({
-  title,
-  onPress,
-  disabled,
-  styles,
-  accent,
-}: {
-  title: string;
-  onPress: () => void;
-  disabled?: boolean;
-  styles: ReturnType<typeof makeStyles>;
-  accent: string;
-}) {
-  return (
-    <Pressable
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.button,
-        { backgroundColor: accent },
-        disabled && { opacity: 0.5 },
-      ]}
-    >
-      <Text style={styles.buttonText}>{title}</Text>
-    </Pressable>
-  );
-}
-
-function Nav({
-  icon,
-  label,
-  active,
-  onPress,
-  styles,
-  accent,
-}: {
-  icon: string;
-  label: string;
-  active: boolean;
-  onPress: () => void;
-  styles: ReturnType<typeof makeStyles>;
-  accent: string;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.navItem, active && { backgroundColor: accent }]}
-    >
-      <Text style={{ fontSize: 13, marginBottom: 2 }}>{icon}</Text>
-      <Text
-        numberOfLines={1}
-        style={[styles.navText, active && styles.navTextOn]}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -3409,24 +3276,6 @@ const modalStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginTop: 10,
-  },
-  hueTrack: {
-    height: 22,
-    borderRadius: 11,
-    marginVertical: 12,
-    overflow: "hidden",
-    backgroundColor: "red",
-    position: "relative",
-  },
-  hueThumb: {
-    position: "absolute",
-    top: -2,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 3,
-    borderColor: "#fff",
-    marginLeft: -13,
   },
   miniTrack: {
     height: 8,
