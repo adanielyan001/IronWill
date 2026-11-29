@@ -1,3 +1,4 @@
+import { HueSlider } from "../components/home/HueSlider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -19,7 +20,27 @@ import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ai } from "../lib/ai";
 import { detectLanguage, LANGS, Lang, tr } from "../lib/i18n";
-import { hslToHex, mix, Palette, ThemeMode } from "../lib/theme";
+import {
+  AppColors,
+  contrastText,
+  createThemeTokens,
+  hslToHex,
+  makeStyles,
+} from "../lib/theme";
+import { Settings, scheduleKeys, screenCopy } from "../lib/home";
+import {
+  ScheduleField,
+  ScheduleKey,
+  SchedulePicker,
+} from "../components/home/SchedulePicker";
+import { Button, Card, Nav } from "../components/home/Shared";
+import { TaskQuiz } from "../components/home/TaskQuiz";
+import {
+  QuickSessionCard,
+  quickProgress,
+} from "../components/home/QuickSessionCard";
+import { DailyEnergyPrompt } from "../components/home/DailyEnergyPrompt";
+import { finishQuickStep, type QuickSession } from "../lib/quickSession";
 import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
 import {
   configureNotifications,
@@ -1401,7 +1422,7 @@ export default function Home() {
         ]}
       >
         <Nav
-          icon="📅"
+          emoji="📅"
           label={tr(lang, "today")}
           active={tab === "today"}
           onPress={() => setTab("today")}
@@ -1409,7 +1430,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="💬"
+          emoji="💬"
           label={tr(lang, "coach")}
           active={tab === "coach"}
           onPress={() => setTab("coach")}
@@ -1417,7 +1438,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="🧠"
+          emoji="🧠"
           label={tr(lang, "study")}
           active={tab === "study"}
           onPress={() => setTab("study")}
@@ -1425,15 +1446,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="📊"
-          label={tr(lang, "stats")}
-          active={tab === "stats"}
-          onPress={() => setTab("stats")}
-          styles={styles}
-          accent={accent}
-        />
-        <Nav
-          icon="🛡️"
+          emoji="🛡️"
           label={copy.profileTab}
           active={tab === "profile"}
           onPress={() => setTab("profile")}
@@ -1759,6 +1772,15 @@ function TaskRow({
               </View>
             )}
           </View>
+          {quizOpen && task.quiz && task.quiz.length > 0 && (
+            <TaskQuiz
+              questions={task.quiz}
+              lang={lang}
+              styles={styles}
+              accent={accent}
+              onClose={() => setQuizOpen(false)}
+            />
+          )}
         </View>
       </Pressable>
     </Animated.View>
@@ -2094,11 +2116,13 @@ function SettingsModal({
   accent: string;
 }) {
   const [local, setLocal] = useState(settings);
+  const [choosingHue, setChoosingHue] = useState(false);
   const [goalDraft, setGoalDraft] = useState(currentGoal);
   const [dueDraft, setDueDraft] = useState(currentDue);
 
   useEffect(() => {
     setLocal(settings);
+    setChoosingHue(false);
     setGoalDraft(currentGoal);
     setDueDraft(currentDue);
   }, [settings, currentGoal, currentDue, open]);
@@ -2577,70 +2601,6 @@ function Toggle({
   );
 }
 
-function HueSlider({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  const width = useRef(1);
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-      onPanResponderMove: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-    })
-  ).current;
-
-  return (
-    <View style={{ justifyContent: "center", marginVertical: 12 }}>
-      <View
-        onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
-        {...pan.panHandlers}
-        style={[modalStyles.hueTrack, { marginVertical: 0 }]}
-      >
-        {Array.from({ length: 12 }).map((_, i) => (
-          <View
-            key={i}
-            style={{
-              position: "absolute",
-              left: `${(i / 12) * 100}%`,
-              width: `${100 / 12 + 0.5}%`,
-              top: 0,
-              bottom: 0,
-              backgroundColor: hslToHex(i * 30, 82, 50),
-            }}
-          />
-        ))}
-      </View>
-      <View
-        pointerEvents="none"
-        style={[
-          modalStyles.hueThumb,
-          {
-            top: -2,
-            left: `${(value / 360) * 100}%`,
-            backgroundColor: hslToHex(value, 82, 50),
-          },
-        ]}
-      />
-    </View>
-  );
-}
 
 function MiniSlider({
   min,
@@ -3599,24 +3559,6 @@ const modalStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginTop: 10,
-  },
-  hueTrack: {
-    height: 22,
-    borderRadius: 11,
-    marginVertical: 12,
-    overflow: "hidden",
-    backgroundColor: "red",
-    position: "relative",
-  },
-  hueThumb: {
-    position: "absolute",
-    top: -2,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 3,
-    borderColor: "#fff",
-    marginLeft: -13,
   },
   miniTrack: {
     height: 8,

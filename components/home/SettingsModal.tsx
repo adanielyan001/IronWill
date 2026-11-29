@@ -1,3 +1,4 @@
+import { HueSlider } from "./HueSlider";
 import { useState, useEffect, useRef } from "react";
 import { Alert, Modal, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { LANGS, Lang, tr } from "../../lib/i18n";
@@ -93,9 +94,11 @@ export function SettingsModal({
   accent: string;
 }) {
   const [local, setLocal] = useState(settings);
+  const [choosingHue, setChoosingHue] = useState(false);
 
   useEffect(() => {
     setLocal(settings);
+    setChoosingHue(false);
   }, [settings, open]);
 
   const save = async () => {
@@ -150,7 +153,7 @@ export function SettingsModal({
             <Text style={{ fontSize: 28, color: colors.muted }}>×</Text>
           </Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        <ScrollView scrollEnabled={!choosingHue} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
           <Section title={screenCopy[lang].schedule} colors={colors} />
           {scheduleKeys.map(key => (
             <View key={key}>
@@ -212,8 +215,10 @@ export function SettingsModal({
             {tr(lang, "accentHint")}
           </Text>
           <HueSlider
+            label={tr(lang, "accent")}
             value={local.accentHue}
-            onChange={(v) => setLocal({ ...local, accentHue: v })}
+            onChange={accentHue => setLocal(current => ({ ...current, accentHue }))}
+            onDraggingChange={setChoosingHue}
           />
           <View
             style={[
@@ -435,70 +440,6 @@ function Toggle({
   );
 }
 
-function HueSlider({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  const width = useRef(1);
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-      onPanResponderMove: (e) =>
-        onChange(
-          Math.max(
-            0,
-            Math.min(360, (e.nativeEvent.locationX / width.current) * 360)
-          )
-        ),
-    })
-  ).current;
-
-  return (
-    <View style={{ justifyContent: "center", marginVertical: 12 }}>
-      <View
-        onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
-        {...pan.panHandlers}
-        style={[modalStyles.hueTrack, { marginVertical: 0 }]}
-      >
-        {Array.from({ length: 12 }).map((_, i) => (
-          <View
-            key={i}
-            style={{
-              position: "absolute",
-              left: `${(i / 12) * 100}%`,
-              width: `${100 / 12 + 0.5}%`,
-              top: 0,
-              bottom: 0,
-              backgroundColor: hslToHex(i * 30, 82, 50),
-            }}
-          />
-        ))}
-      </View>
-      <View
-        pointerEvents="none"
-        style={[
-          modalStyles.hueThumb,
-          {
-            top: -2,
-            left: `${(value / 360) * 100}%`,
-            backgroundColor: hslToHex(value, 82, 50),
-          },
-        ]}
-      />
-    </View>
-  );
-}
 
 function MiniSlider({
   min,
@@ -684,24 +625,6 @@ const modalStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginTop: 10,
-  },
-  hueTrack: {
-    height: 22,
-    borderRadius: 11,
-    marginVertical: 12,
-    overflow: "hidden",
-    backgroundColor: "red",
-    position: "relative",
-  },
-  hueThumb: {
-    position: "absolute",
-    top: -2,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 3,
-    borderColor: "#fff",
-    marginLeft: -13,
   },
   miniTrack: {
     height: 8,
