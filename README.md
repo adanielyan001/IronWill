@@ -7,6 +7,8 @@ Background geofencing requires a development build/native build; Expo Go has lim
 
 The "AI call" option is intentionally labeled as coming soon: a true automatic phone call needs a separate voice/telephony backend and user consent. The current MVP uses native notifications.
 
+The optional daily AI goal reminder is a repeating local notification, not a phone call. Enable it in Settings, choose a return-home time, and allow notifications. IronWill asks the AI server to generate a short message from the current goal and daily plan, then schedules it locally to repeat at that time.
+
 ## Run
 
 ```bash
@@ -22,7 +24,7 @@ npx expo install expo-dev-client
 npx expo run:android
 ```
 
-Set `extra.apiUrl` in `app.json` to the LAN IP of the computer running the AI server.
+Set `extra.apiUrl` in `app.json` (or `EXPO_PUBLIC_API_URL` at build time) to the reachable AI server URL. Use HTTPS for deployed iOS builds.
 
 ## AI server
 
@@ -33,4 +35,4 @@ copy .env.example .env
 node index.mjs
 ```
 
-Keep `OPENAI_API_KEY` only on the server.
+Set `GEMINI_API_KEY` in `server/.env`; keep the provider key only on the server. The daily AI reminder requires the updated server's `/ai` endpoint to be deployed and reachable from the app. A true automatic phone call still requires a separate voice/telephony provider.

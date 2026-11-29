@@ -1,8 +1,28 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
+import {
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  type ColorValue,
+  type StyleProp,
+  type TextInputProps,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 import type { makeStyles } from "../../lib/theme";
 
 type Styles = ReturnType<typeof makeStyles>;
+type CardStyles = { card: StyleProp<ViewStyle>; cardTitle: StyleProp<TextStyle> };
+type ButtonStyles = {
+  button: StyleProp<ViewStyle>;
+  secondaryButton: StyleProp<ViewStyle>;
+  pressed: StyleProp<ViewStyle>;
+  disabled: StyleProp<ViewStyle>;
+  buttonText: StyleProp<TextStyle>;
+  secondaryButtonText: StyleProp<TextStyle>;
+};
+type FieldStyles = { microLabel: { color?: ColorValue }; input: StyleProp<TextStyle> };
 
 export function Card({
   title,
@@ -11,7 +31,7 @@ export function Card({
 }: {
   title: string;
   children: React.ReactNode;
-  styles: Styles;
+  styles: CardStyles;
 }) {
   return (
     <View style={styles.card}>
@@ -33,7 +53,7 @@ export function Button({
   onPress: () => void;
   disabled?: boolean;
   variant?: "primary" | "secondary";
-  styles: Styles;
+  styles: ButtonStyles;
   accent: string;
 }) {
   return (
@@ -56,7 +76,7 @@ export function Button({
   );
 }
 
-export function TextField({ styles, style, ...props }: TextInputProps & { styles: Styles }) {
+export function TextField({ styles, style, ...props }: TextInputProps & { styles: FieldStyles }) {
   return (
     <TextInput
       placeholderTextColor={styles.microLabel.color}
