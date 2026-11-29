@@ -66,15 +66,18 @@ export function TextField({ styles, style, ...props }: TextInputProps & { styles
   );
 }
 
+type NavSymbol = { icon: React.ComponentProps<typeof Ionicons>["name"]; emoji?: never }
+  | { emoji: string; icon?: never };
+
 export function Nav({
   icon,
+  emoji,
   label,
   active,
   onPress,
   styles,
   accent,
-}: {
-  icon: React.ComponentProps<typeof Ionicons>["name"];
+}: NavSymbol & {
   label: string;
   active: boolean;
   onPress: () => void;
@@ -89,7 +92,11 @@ export function Nav({
       accessibilityState={{ selected: active }}
       style={({ pressed }) => [styles.navItem, active && { backgroundColor: accent }, pressed && styles.pressed]}
     >
-      <Ionicons name={icon} size={18} color={active ? styles.navTextOn.color : styles.navText.color} />
+      {icon !== undefined ? (
+        <Ionicons name={icon} size={18} color={active ? styles.navTextOn.color : styles.navText.color} />
+      ) : (
+        <Text accessible={false} style={{ fontSize: 13, marginBottom: 2 }}>{emoji}</Text>
+      )}
       <Text
         numberOfLines={1}
         style={[styles.navText, active && styles.navTextOn]}

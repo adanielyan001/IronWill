@@ -32,6 +32,6 @@ Import from `components/home/Shared.tsx`. Pass the screen's `styles` from `makeS
 | `Card` | Title and related content. The title is announced as a heading. |
 | `Button` | Filled by default. Use `variant="secondary"` for an alternative such as Cancel. Use `disabled` while the action is unavailable. |
 | `TextField` | A themed native text input. Supply a localized accessible label, value and change handler. |
-| `Nav` | Bottom destination. Pass an Ionicons name, translated label and active state. The active tab has a filled background and announces its selected state. |
+| `Nav` | Bottom destination. Pass the original tab emoji (📅 Today, 💬 Coach, 🧠 Study, 🛡️ Profile), translated label and active state. The component also accepts an Ionicons name. The active tab has a filled background and announces its selected state. |
 
 For a working example, open a task with quiz questions. Its first question opens from the task row. Reveal becomes available after entering an answer. Next clears the field, Finish shows completion, and Cancel returns to the task. The same quiz component can render its own launcher when mounted inline.
