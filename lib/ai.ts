@@ -1,3 +1,5 @@
+import Constants from "expo-constants";
+
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODEL = "openai/gpt-oss-20b";
 
@@ -69,4 +71,41 @@ export async function ai(mode: "plan" | "recovery" | "coach" | "study", payload:
     false
   );
   return { text };
+}
+
+export async function generateGoalReminder(payload: {
+  goal: string;
+  tasks: { title: string; done: boolean; time: string }[];
+  language: string;
+  returnTime: string;
+}): Promise<string> {
+  const apiUrl =
+    process.env.EXPO_PUBLIC_API_URL?.trim() ||
+    Constants.expoConfig?.extra?.apiUrl;
+  if (typeof apiUrl !== "string" || !apiUrl.trim()) {
+    throw new Error("AI server URL is not configured. Set extra.apiUrl in app.json.");
+  }
+
+  const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/ai`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "goal-reminder", payload }),
+  });
+
+  let data: { text?: unknown; error?: unknown };
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("AI server returned an invalid response.");
+  }
+
+  if (!response.ok) {
+    const message = typeof data.error === "string" ? data.error : `AI server error (${response.status}).`;
+    throw new Error(message);
+  }
+  if (typeof data.text !== "string" || !data.text.trim()) {
+    throw new Error("AI server returned an empty reminder.");
+  }
+
+  return data.text.trim();
 }

@@ -93,6 +93,23 @@ ${payload.text}`;
       return res.json({ text });
     }
 
+    if (action === "goal-reminder") {
+      const tasks = Array.isArray(payload.tasks)
+        ? payload.tasks.slice(0, 8).map(({ title, done, time }) => ({ title, done, time }))
+        : [];
+      prompt = `${base}
+Язык ответа: ${payload.language || "ru"}.
+Создай одно короткое, уважительное ежедневное push-напоминание (не более 24 слов).
+Пользователь хочет не терять фокус на цели и вовремя завершать день, чтобы успеть домой.
+Цель: ${payload.goal || "не указана"}
+План на день: ${JSON.stringify(tasks)}
+Ориентир возвращения домой: ${payload.returnTime || "20:00"}.
+Напоминание должно звучать естественно каждый день, помочь выбрать следующий небольшой шаг и мягко предложить закончить работу вовремя. Верни только текст уведомления.`;
+      const text = await askGemini(prompt, { json: false });
+      if (!text) throw new Error("Gemini returned an empty reminder");
+      return res.json({ text });
+    }
+
     return res.status(400).json({ error: "unknown action" });
   } catch (e) {
     console.error(e);

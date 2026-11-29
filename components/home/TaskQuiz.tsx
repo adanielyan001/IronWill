@@ -1,14 +1,34 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import {
+  Text,
+  View,
+  type ColorValue,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 import type { Lang } from "../../lib/i18n";
-import type { makeStyles } from "../../lib/theme";
 import { screenCopy, type Task } from "../../lib/home";
 import { Button, TextField } from "./Shared";
+
+type QuizStyles = {
+  card: StyleProp<ViewStyle>;
+  text: StyleProp<TextStyle>;
+  microLabel: { color?: ColorValue };
+  taskTitle: StyleProp<TextStyle>;
+  input: StyleProp<TextStyle>;
+  button: StyleProp<ViewStyle>;
+  secondaryButton: StyleProp<ViewStyle>;
+  pressed: StyleProp<ViewStyle>;
+  disabled: StyleProp<ViewStyle>;
+  buttonText: StyleProp<TextStyle>;
+  secondaryButtonText: StyleProp<TextStyle>;
+};
 
 type Props = {
   questions: NonNullable<Task["quiz"]>;
   lang: Lang;
-  styles: ReturnType<typeof makeStyles>;
+  styles: QuizStyles;
   accent: string;
   onClose?: () => void;
 };
