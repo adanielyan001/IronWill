@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { controlHeight, radius, spacing, typeSize } from "./designMetrics";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -109,7 +110,10 @@ export function luminance(hex: string): number {
 
 /** Pick a readable foreground for a dynamic accent. */
 export function contrastText(background: string): string {
-  return luminance(background) > 0.42 ? "#101828" : "#ffffff";
+  const lightness = luminance(background) + 0.05;
+  const whiteContrast = 1.05 / lightness;
+  const blackContrast = lightness / 0.05;
+  return whiteContrast >= blackContrast ? "#ffffff" : "#000000";
 }
 
 /** Produce the shared IronWill visual tokens from a single accent hue. */
@@ -181,7 +185,7 @@ export function getPalette(dark: boolean, accent: string): Palette & LegacyPalet
     track: dark ? "#292524" : "#3f3a35",
     soft: mix(accent, dark ? 0.78 : 0.9, "#ffffff"),
     accent,
-    onAccent: "#ffffff",
+    onAccent: contrastText(accent),
   };
 }
 
@@ -446,9 +450,9 @@ export function makeStyles(c: AppColors, accent: string) {
     },
     card: {
       backgroundColor: c.card,
-      borderRadius: 22,
-      padding: 16,
-      marginBottom: 14,
+      borderRadius: radius.card,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
       borderWidth: 1,
       borderColor: c.border,
       shadowColor: "#000",
@@ -459,9 +463,9 @@ export function makeStyles(c: AppColors, accent: string) {
     },
     cardTitle: {
       fontWeight: "800",
-      fontSize: 15,
+      fontSize: typeSize.heading,
       letterSpacing: -0.2,
-      marginBottom: 12,
+      marginBottom: spacing.md,
       color: c.text,
     },
     input: {
@@ -469,11 +473,12 @@ export function makeStyles(c: AppColors, accent: string) {
       borderColor: c.border,
       backgroundColor: c.input,
       color: c.text,
-      borderRadius: 14,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      minHeight: controlHeight,
+      borderRadius: radius.control,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
       marginBottom: 10,
-      fontSize: 16,
+      fontSize: typeSize.input,
     },
     presetRow: {
       flexDirection: "row",
@@ -483,7 +488,7 @@ export function makeStyles(c: AppColors, accent: string) {
     presetChip: {
       paddingHorizontal: 12,
       paddingVertical: 7,
-      borderRadius: 999,
+      borderRadius: radius.pill,
       borderWidth: 1,
     },
     presetChipText: {
@@ -492,17 +497,27 @@ export function makeStyles(c: AppColors, accent: string) {
       fontVariant: ["tabular-nums"],
     },
     button: {
-      paddingVertical: 14,
-      paddingHorizontal: 16,
-      borderRadius: 14,
+      minHeight: controlHeight,
+      justifyContent: "center",
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      borderRadius: radius.control,
       alignItems: "center",
-      marginTop: 4,
+      marginTop: spacing.xs,
       backgroundColor: accent,
     },
+    secondaryButton: {
+      backgroundColor: c.card,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    secondaryButtonText: { color: c.text },
+    pressed: { opacity: 0.8 },
+    disabled: { opacity: 0.5 },
     buttonText: {
       color: c.onAccent,
       fontWeight: "800",
-      fontSize: 15,
+      fontSize: typeSize.body,
     },
     row: {
       flexDirection: "row",
@@ -534,7 +549,7 @@ export function makeStyles(c: AppColors, accent: string) {
       marginTop: 6,
     },
     text: {
-      fontSize: 15,
+      fontSize: typeSize.body,
       lineHeight: 22,
       color: c.text,
     },
@@ -613,19 +628,20 @@ export function makeStyles(c: AppColors, accent: string) {
     },
     navItem: {
       flex: 1,
-      paddingVertical: 8,
+      minHeight: controlHeight,
+      paddingVertical: spacing.sm,
       paddingHorizontal: 2,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: 16,
     },
     navText: {
-      fontSize: 10,
+      fontSize: typeSize.caption,
       fontWeight: "600",
       color: c.muted,
     },
     navTextOn: {
-      fontSize: 10,
+      fontSize: typeSize.caption,
       color: c.onAccent,
       fontWeight: "800",
     },

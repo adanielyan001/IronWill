@@ -35,6 +35,7 @@ import {
   ScheduleKey,
   SchedulePicker,
 } from "../components/home/SchedulePicker";
+import { Button, Card, Nav } from "../components/home/Shared";
 import { TaskQuiz } from "../components/home/TaskQuiz";
 import {
   QuickSessionCard,
@@ -1652,7 +1653,7 @@ export default function Home() {
         ]}
       >
         <Nav
-          icon="📅"
+          icon="today-outline"
           label={tr(lang, "today")}
           active={tab === "today"}
           onPress={() => setTab("today")}
@@ -1660,7 +1661,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="💬"
+          icon="chatbubbles-outline"
           label={tr(lang, "coach")}
           active={tab === "coach"}
           onPress={() => setTab("coach")}
@@ -1668,7 +1669,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="🧠"
+          icon="book-outline"
           label={tr(lang, "study")}
           active={tab === "study"}
           onPress={() => setTab("study")}
@@ -1676,7 +1677,7 @@ export default function Home() {
           accent={accent}
         />
         <Nav
-          icon="🛡️"
+          icon="person-outline"
           label={copy.profileTab}
           active={tab === "profile"}
           onPress={() => setTab("profile")}
@@ -2092,8 +2093,9 @@ function TaskRow({
           </View>
           {quizOpen && task.quiz && task.quiz.length > 0 && (
             <TaskQuiz
-              quiz={task.quiz}
-              colors={colors}
+              questions={task.quiz}
+              lang={lang}
+              styles={styles}
               accent={accent}
               onClose={() => setQuizOpen(false)}
             />
@@ -3092,82 +3094,6 @@ function MiniSlider({
         ]}
       />
     </View>
-  );
-}
-
-function Card({
-  title,
-  children,
-  styles,
-}: {
-  title: string;
-  children: React.ReactNode;
-  styles: ReturnType<typeof makeStyles>;
-}) {
-  return (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Button({
-  title,
-  onPress,
-  disabled,
-  styles,
-  accent,
-}: {
-  title: string;
-  onPress: () => void;
-  disabled?: boolean;
-  styles: ReturnType<typeof makeStyles>;
-  accent: string;
-}) {
-  return (
-    <Pressable
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.button,
-        { backgroundColor: accent },
-        disabled && { opacity: 0.5 },
-      ]}
-    >
-      <Text style={styles.buttonText}>{title}</Text>
-    </Pressable>
-  );
-}
-
-function Nav({
-  icon,
-  label,
-  active,
-  onPress,
-  styles,
-  accent,
-}: {
-  icon: string;
-  label: string;
-  active: boolean;
-  onPress: () => void;
-  styles: ReturnType<typeof makeStyles>;
-  accent: string;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.navItem, active && { backgroundColor: accent }]}
-    >
-      <Text style={{ fontSize: 13, marginBottom: 2 }}>{icon}</Text>
-      <Text
-        numberOfLines={1}
-        style={[styles.navText, active && styles.navTextOn]}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 

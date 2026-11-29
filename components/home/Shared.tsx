@@ -1,6 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Pressable, Text, View } from "react-native";
-import { makeStyles } from "../../lib/theme";
+import { Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
+import type { makeStyles } from "../../lib/theme";
+
+type Styles = ReturnType<typeof makeStyles>;
 
 export function Card({
   title,
@@ -9,11 +11,11 @@ export function Card({
 }: {
   title: string;
   children: React.ReactNode;
-  styles: ReturnType<typeof makeStyles>;
+  styles: Styles;
 }) {
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>{title}</Text>
+      <Text accessibilityRole="header" style={styles.cardTitle}>{title}</Text>
       {children}
     </View>
   );
@@ -22,28 +24,45 @@ export function Card({
 export function Button({
   title,
   onPress,
-  disabled,
+  disabled = false,
+  variant = "primary",
   styles,
   accent,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
-  styles: ReturnType<typeof makeStyles>;
+  variant?: "primary" | "secondary";
+  styles: Styles;
   accent: string;
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.button,
-        { backgroundColor: accent },
-        disabled && { opacity: 0.5 },
+        variant === "secondary" ? styles.secondaryButton : { backgroundColor: accent },
+        pressed && styles.pressed,
+        disabled && styles.disabled,
       ]}
     >
-      <Text style={styles.buttonText}>{title}</Text>
+      <Text style={[styles.buttonText, variant === "secondary" && styles.secondaryButtonText]}>
+        {title}
+      </Text>
     </Pressable>
+  );
+}
+
+export function TextField({ styles, style, ...props }: TextInputProps & { styles: Styles }) {
+  return (
+    <TextInput
+      placeholderTextColor={styles.microLabel.color}
+      {...props}
+      style={[styles.input, style]}
+    />
   );
 }
 
@@ -59,13 +78,16 @@ export function Nav({
   label: string;
   active: boolean;
   onPress: () => void;
-  styles: ReturnType<typeof makeStyles>;
+  styles: Styles;
   accent: string;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.navItem, active && { backgroundColor: accent }]}
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [styles.navItem, active && { backgroundColor: accent }, pressed && styles.pressed]}
     >
       <Ionicons name={icon} size={18} color={active ? styles.navTextOn.color : styles.navText.color} />
       <Text
