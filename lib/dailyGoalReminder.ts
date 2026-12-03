@@ -1,10 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Notifications from "expo-notifications";
 import {
   AI_CALL_CHANNELS,
   initializeNotifications,
+  notifee,
   type AICallSoundTemplate,
 } from "../modules/ai-calls";
+import {
+  AndroidCategory,
+  AndroidImportance,
+  RepeatFrequency,
+  TriggerType,
+} from "@notifee/react-native";
 import { generateGoalReminder } from "./ai";
 import { parseDailyReminderTime } from "./reminderTime";
 
@@ -36,6 +42,16 @@ function getFallbackReminderText(
   return "Time to head home and review your plan.";
 }
 
+function nextTriggerTimestamp(hour: number, minute: number): number {
+  const now = new Date();
+  const target = new Date();
+  target.setHours(hour, minute, 0, 0);
+  if (target.getTime() <= now.getTime()) {
+    target.setDate(target.getDate() + 1);
+  }
+  return target.getTime();
+}
+
 export async function scheduleDailyGoalReminder({
   settings,
   goal,
@@ -48,7 +64,7 @@ export async function scheduleDailyGoalReminder({
   const oldNotificationId = await AsyncStorage.getItem(REMINDER_ID_KEY);
   if (!settings.dailyGoalReminder) {
     if (oldNotificationId) {
-      await Notifications.cancelScheduledNotificationAsync(oldNotificationId);
+      await notifee.cancelNotification(oldNotificationId);
       await AsyncStorage.removeItem(REMINDER_ID_KEY);
     }
     return;
@@ -84,7 +100,7 @@ export async function scheduleDailyGoalReminder({
   }
 
   if (oldNotificationId) {
-    await Notifications.cancelScheduledNotificationAsync(oldNotificationId);
+    await notifee.cancelNotification(oldNotificationId);
     await AsyncStorage.removeItem(REMINDER_ID_KEY);
   }
 
@@ -95,34 +111,50 @@ export async function scheduleDailyGoalReminder({
         : "Пора домой"
       : "Daily AI Call";
 
-  const notificationId = await Notifications.scheduleNotificationAsync({
-    content: {
+  const notificationId = "ironwill_daily_goal_call";
+
+  await notifee.createTriggerNotification(
+    {
+      id: notificationId,
       title: `📞 IronWill — ${title}`,
       body: message,
-      sound: channel.sound,
-      priority: Notifications.AndroidNotificationPriority.MAX,
-      interruptionLevel: "timeSensitive",
-      categoryIdentifier: "AI_CALL",
       data: {
         type: "daily-goal-reminder",
-        callId: `daily_${Date.now()}`,
+        callId: notificationId,
         soundTemplate,
         title,
         message,
       },
+      android: {
+        channelId: channel.id,
+        category: AndroidCategory.CALL,
+        importance: AndroidImportance.HIGH,
+        sound: channel.androidSound,
+        loopSound: true,
+        ongoing: true,
+        autoCancel: false,
+        pressAction: { id: "default", launchActivity: "default" },
+        fullScreenAction: { id: "default", launchActivity: "default" },
+        actions: [
+          { title: "✓ Открыть задачи", pressAction: { id: "DONE" } },
+          { title: "⏰ +10 мин", pressAction: { id: "SNOOZE" } },
+        ],
+      },
+      ios: {
+        sound: channel.iosSound,
+        interruptionLevel: "timeSensitive",
+        categoryId: "AI_CALL",
+      },
     },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DAILY,
-      hour: time.hour,
-      minute: time.minute,
-      channelId: channel.id,
-    },
-  });
+    {
+      type: TriggerType.TIMESTAMP,
+      timestamp: nextTriggerTimestamp(time.hour, time.minute),
+      repeatFrequency: RepeatFrequency.DAILY,
+      alarmManager: {
+        allowWhileIdle: true,
+      },
+    }
+  );
 
-  try {
-    await AsyncStorage.setItem(REMINDER_ID_KEY, notificationId);
-  } catch (error) {
-    await Notifications.cancelScheduledNotificationAsync(notificationId);
-    throw error;
-  }
+  await AsyncStorage.setItem(REMINDER_ID_KEY, notificationId);
 }
