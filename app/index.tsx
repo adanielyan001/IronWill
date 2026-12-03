@@ -15,9 +15,12 @@ import {
   Text,
   TextInput,
   useColorScheme,
+  Vibration,
   View,
 } from "react-native";
 import * as Notifications from "expo-notifications";
+import { Audio } from "expo-av";
+import * as Speech from "expo-speech";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ai } from "../lib/ai";
@@ -54,11 +57,15 @@ import {
   completeAICall,
   snoozeAICall,
   cancelTaskCalls,
+  type AICallSoundTemplate,
 } from "../modules/ai-calls";
 
 export type Task = {
   id: string;
   title: string;
+  details?: string;
+  resources?: string[];
+  dayNumber?: number;
   time: string;
   min: number;
   done: boolean;
@@ -558,6 +565,14 @@ export default function Home() {
 
   const [energy, setEnergy] = useState(3);
   const [loading, setLoading] = useState(false);
+  const [activeCall, setActiveCall] = useState<{
+    callId: string;
+    taskId?: string;
+    title: string;
+    message: string;
+    soundTemplate: AICallSoundTemplate;
+  } | null>(null);
+  const callSoundRef = useRef<Audio.Sound | null>(null);
 
   const [focusDur, setFocusDur] = useState<25 | 50>(25);
   const [focusLeft, setFocusLeft] = useState<number | null>(null);
@@ -738,37 +753,136 @@ export default function Home() {
     });
   }
 
-  // Handle notification action buttons, including DONE and SNOOZE.
+  async function stopCallAudio() {
+    Vibration.cancel();
+    Speech.stop();
+    if (callSoundRef.current) {
+      try {
+        await callSoundRef.current.stopAsync();
+        await callSoundRef.current.unloadAsync();
+      } catch {}
+      callSoundRef.current = null;
+    }
+  }
+
+  async function startIncomingCall(payload: {
+    callId: string;
+    taskId?: string;
+    title: string;
+    message: string;
+    soundTemplate?: AICallSoundTemplate;
+  }) {
+    await stopCallAudio();
+    const soundTemplate = payload.soundTemplate ?? "task_start";
+    setActiveCall({
+      callId: payload.callId,
+      taskId: payload.taskId,
+      title: payload.title,
+      message: payload.message,
+      soundTemplate,
+    });
+
+    Vibration.vibrate([0, 600, 400, 600], true);
+
+    try {
+      await Audio.setAudioModeAsync({
+        playsInSilentModeIOS: true,
+        staysActiveInBackground: true,
+      });
+      const soundMap: Record<AICallSoundTemplate, any> = {
+        go_home: require("../assets/sounds/go_home.wav"),
+        tasks_pending: require("../assets/sounds/tasks_pending.wav"),
+        task_start: require("../assets/sounds/task_start.wav"),
+      };
+      const { sound } = await Audio.Sound.createAsync(
+        soundMap[soundTemplate] ?? soundMap.task_start,
+        { shouldPlay: true, isLooping: true }
+      );
+      callSoundRef.current = sound;
+    } catch (audioError) {
+      console.warn("Template sound unavailable, falling back to voice:", audioError);
+    }
+
+    if (settings.reminderMode === "voice") {
+      Speech.speak(payload.message, {
+        language: lang === "ru" ? "ru-RU" : lang === "hy" ? "hy-AM" : "en-US",
+        rate: 0.95,
+      });
+    }
+  }
+
+  async function markCallTaskDone(callId: string, taskId?: string) {
+    let resolvedTaskId = taskId;
+    if (!resolvedTaskId) {
+      const call = await getAICall(callId);
+      resolvedTaskId = call?.taskId;
+    }
+    if (resolvedTaskId) {
+      const current = await loadState();
+      const task = current.tasks.find((item) => item.id === resolvedTaskId);
+      if (task && !task.done) {
+        const tasks = current.tasks.map((item) =>
+          item.id === resolvedTaskId ? { ...item, done: true } : item
+        );
+        const next = applyDailyActivity({ ...current, tasks }, 10);
+        await saveState(next);
+        setS(next);
+        setEnergy(next.energy ?? 3);
+      }
+      await cancelTaskCalls(resolvedTaskId);
+    }
+    await completeAICall(callId);
+  }
+
+  // Handle incoming notifications in foreground, background tap, and action buttons.
   useEffect(() => {
-    const subscription = Notifications.addNotificationResponseReceivedListener(
+    const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as {
+        callId?: string;
+        taskId?: string;
+        soundTemplate?: AICallSoundTemplate;
+        title?: string;
+        message?: string;
+      };
+      if (!data?.callId) return;
+      startIncomingCall({
+        callId: data.callId,
+        taskId: data.taskId,
+        title: data.title || notification.request.content.title || "IronWill",
+        message: data.message || notification.request.content.body || "",
+        soundTemplate: data.soundTemplate,
+      });
+    });
+
+    const responseSub = Notifications.addNotificationResponseReceivedListener(
       async (response) => {
         try {
           const data = response.notification.request.content.data as {
             callId?: string;
             taskId?: string;
+            soundTemplate?: AICallSoundTemplate;
+            title?: string;
+            message?: string;
           };
           const callId = data?.callId;
           if (!callId) return;
 
           if (response.actionIdentifier === "DONE") {
-            const call = await getAICall(callId);
-            if (call?.taskId) {
-              const current = await loadState();
-              const task = current.tasks.find((item) => item.id === call.taskId);
-              if (task && !task.done) {
-                const tasks = current.tasks.map((item) =>
-                  item.id === call.taskId ? { ...item, done: true } : item
-                );
-                const next = applyDailyActivity({ ...current, tasks }, 10);
-                await saveState(next);
-                setS(next);
-                setEnergy(next.energy ?? 3);
-              }
-              await cancelTaskCalls(call.taskId);
-            }
-            await completeAICall(callId);
+            await stopCallAudio();
+            setActiveCall(null);
+            await markCallTaskDone(callId, data.taskId);
           } else if (response.actionIdentifier === "SNOOZE") {
+            await stopCallAudio();
+            setActiveCall(null);
             await snoozeAICall(callId, 10);
+          } else {
+            await startIncomingCall({
+              callId,
+              taskId: data.taskId,
+              title: data.title || response.notification.request.content.title || "IronWill",
+              message: data.message || response.notification.request.content.body || "",
+              soundTemplate: data.soundTemplate,
+            });
           }
         } catch (error) {
           console.error("AI Call response error:", error);
@@ -776,8 +890,32 @@ export default function Home() {
       }
     );
 
-    return () => subscription.remove();
-  }, []);
+    Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (!response) return;
+      const data = response.notification.request.content.data as {
+        callId?: string;
+        taskId?: string;
+        soundTemplate?: AICallSoundTemplate;
+        title?: string;
+        message?: string;
+      };
+      if (data?.callId && response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        startIncomingCall({
+          callId: data.callId,
+          taskId: data.taskId,
+          title: data.title || response.notification.request.content.title || "IronWill",
+          message: data.message || response.notification.request.content.body || "",
+          soundTemplate: data.soundTemplate,
+        });
+      }
+    });
+
+    return () => {
+      receivedSub.remove();
+      responseSub.remove();
+      stopCallAudio();
+    };
+  }, [settings.reminderMode, lang]);
 
   async function generatePlanForGoal(
     targetGoal: string,
@@ -790,9 +928,17 @@ export default function Home() {
     }
     setLoading(true);
     try {
+      const startMs = new Date(`${today()}T00:00:00`).getTime();
+      const dueMs = new Date(`${targetDue.trim()}T00:00:00`).getTime();
+      const totalDays = Number.isFinite(dueMs)
+        ? Math.max(1, Math.min(30, Math.ceil((dueMs - startMs) / 86_400_000) + 1))
+        : 7;
+
       const result = await ai("plan", {
         goal: targetGoal.trim(),
+        startDate: today(),
         due: targetDue.trim(),
+        totalDays,
         level: s.level ?? 1,
         difficulty: s.difficulty,
         energy,
@@ -801,20 +947,45 @@ export default function Home() {
           .slice(-10)
           .map((t) => ({ title: t.title, done: t.done })),
       });
-      if (!Array.isArray(result?.tasks) || !result.tasks.length) {
+
+      const daysList = Array.isArray(result?.days)
+        ? result.days
+        : Array.isArray(result?.tasks)
+        ? [{ day: 1, date: today(), tasks: result.tasks }]
+        : [];
+
+      if (!daysList.length) {
         throw new Error(tr(targetLang, "planError"));
       }
-      const tasks: Task[] = result.tasks.map((x: any, i: number) => ({
-        id: `${Date.now()}-${i}`,
-        title: x.title,
-        time: x.time || "18:00",
-        min: Math.max(5, Math.min(60, Number(x.min) || 25)),
-        done: false,
-        date: today(),
-        quiz: x.quiz,
-      }));
-      const previousTodayTasks = s.tasks.filter((t) => t.date === today());
-      for (const previousTask of previousTodayTasks) {
+
+      const tasks: Task[] = [];
+      daysList.forEach((dayItem: any, dayIdx: number) => {
+        const dayNum = Number(dayItem?.day) || dayIdx + 1;
+        const taskDate = addDays(dayNum - 1);
+        const dayTasks = Array.isArray(dayItem?.tasks) ? dayItem.tasks : [];
+
+        dayTasks.forEach((x: any, taskIdx: number) => {
+          tasks.push({
+            id: `${Date.now()}-${dayNum}-${taskIdx}`,
+            dayNumber: dayNum,
+            title: x.title,
+            details: x.details,
+            resources: Array.isArray(x.resources) ? x.resources : undefined,
+            time: x.time || "18:00",
+            min: Math.max(5, Math.min(60, Number(x.min) || 25)),
+            done: false,
+            date: taskDate,
+            quiz: x.quiz,
+          });
+        });
+      });
+
+      if (!tasks.length) {
+        throw new Error(tr(targetLang, "planError"));
+      }
+
+      const replaceableTasks = s.tasks.filter((t) => t.date >= today());
+      for (const previousTask of replaceableTasks) {
         await cancelTaskCalls(previousTask.id).catch((error) =>
           console.warn("Could not cancel previous Task Call:", error)
         );
@@ -825,21 +996,25 @@ export default function Home() {
         goal: targetGoal.trim(),
         due: targetDue.trim(),
         energy,
-        tasks: [...s.tasks.filter((t) => t.date !== today()), ...tasks],
+        tasks: [...s.tasks.filter((t) => t.date < today()), ...tasks],
       };
       await update(nextState);
 
+      const upcomingLimit = addDays(7);
       for (const task of tasks) {
-        await scheduleTaskReminder(task).catch((error) =>
-          console.warn("Could not schedule Task Call:", task.id, error)
-        );
+        if (task.date <= upcomingLimit) {
+          await scheduleTaskReminder(task).catch((error) =>
+            console.warn("Could not schedule Task Call:", task.id, error)
+          );
+        }
       }
       if (settings.dailyGoalReminder) {
+        const todayOnly = tasks.filter((t) => t.date === today());
         try {
           await scheduleDailyGoalReminder({
             settings,
             goal: targetGoal,
-            tasks: tasks.map(({ title, done, time }) => ({ title, done, time })),
+            tasks: todayOnly.map(({ title, done, time }) => ({ title, done, time })),
           });
         } catch (error: any) {
           console.warn("Could not refresh the daily goal reminder:", error);
@@ -914,6 +1089,7 @@ export default function Home() {
       await initializeNotifications();
       const call = await createAICall({
         type: "TASK_CALL",
+        soundTemplate: "tasks_pending",
         title: lang === "ru" ? "Тестовый звонок IronWill" : lang === "hy" ? "IronWill փորձնական զանգ" : "IronWill test call",
         message:
           lang === "ru"
@@ -1481,6 +1657,95 @@ export default function Home() {
         colors={colors}
         accent={accent}
       />
+      <Modal
+        visible={!!activeCall}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={async () => {
+          await stopCallAudio();
+          setActiveCall(null);
+        }}
+      >
+        <SafeAreaView
+          style={{
+            flex: 1,
+            backgroundColor: "#0b0f17",
+            justifyContent: "space-between",
+            padding: 28,
+          }}
+        >
+          <View style={{ alignItems: "center", marginTop: 48 }}>
+            <Text style={{ color: accent, fontSize: 13, fontWeight: "800", letterSpacing: 1.5 }}>
+              IRONWILL AI CALL
+            </Text>
+            <Text style={{ color: "#ffffff", fontSize: 28, fontWeight: "900", marginTop: 18, textAlign: "center" }}>
+              {activeCall?.title}
+            </Text>
+            <Text style={{ color: "#cbd5e1", fontSize: 17, lineHeight: 24, marginTop: 16, textAlign: "center" }}>
+              {activeCall?.message}
+            </Text>
+          </View>
+
+          <View style={{ gap: 12, marginBottom: 24 }}>
+            <Pressable
+              onPress={async () => {
+                if (!activeCall) return;
+                const { callId, taskId } = activeCall;
+                await stopCallAudio();
+                setActiveCall(null);
+                await markCallTaskDone(callId, taskId);
+              }}
+              style={{
+                backgroundColor: "#16a34a",
+                paddingVertical: 18,
+                borderRadius: 18,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ color: "#fff", fontSize: 17, fontWeight: "800" }}>
+                ✓ Выполнил / Ответить
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={async () => {
+                if (!activeCall) return;
+                const { callId } = activeCall;
+                await stopCallAudio();
+                setActiveCall(null);
+                await snoozeAICall(callId, 10).catch(() => {});
+              }}
+              style={{
+                backgroundColor: "#1e293b",
+                paddingVertical: 16,
+                borderRadius: 18,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ color: "#f8fafc", fontSize: 16, fontWeight: "700" }}>
+                ⏰ Отложить на 10 мин
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={async () => {
+                await stopCallAudio();
+                setActiveCall(null);
+              }}
+              style={{
+                backgroundColor: "#dc2626",
+                paddingVertical: 16,
+                borderRadius: 18,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
+                ✕ Сбросить
+              </Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1743,6 +2008,11 @@ function TaskRow({
               {task.title}
             </Text>
             <View style={styles.taskMetaRow}>
+              {task.dayNumber ? (
+                <View style={styles.metaPill}>
+                  <Text style={styles.metaPillText}>День {task.dayNumber}</Text>
+                </View>
+              ) : null}
               <View style={styles.metaPill}>
                 <Text style={styles.metaPillText}>🕒 {task.time}</Text>
               </View>
@@ -1752,6 +2022,16 @@ function TaskRow({
                 </Text>
               </View>
             </View>
+            {!!task.details && (
+              <Text style={[styles.small, { marginTop: 6 }]}>
+                {task.details}
+              </Text>
+            )}
+            {!!task.resources?.length && (
+              <Text style={[styles.small, { marginTop: 4, color: accent }]}>
+                📚 {task.resources.join(" • ")}
+              </Text>
+            )}
           </View>
         </Pressable>
         {task.quiz && task.quiz.length > 0 && (
