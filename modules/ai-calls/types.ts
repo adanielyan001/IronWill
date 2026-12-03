@@ -1,3 +1,7 @@
+export type AICallSoundTemplate =
+  | "go_home"        // «Тебе пора домой»
+  | "tasks_pending"  // «Ты ещё не выполнил свои задачи на сегодня»
+  | "task_start";    // «Пора приступать к задаче»
 
 export type AICallType =
   | "TASK_CALL"
