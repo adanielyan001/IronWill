@@ -1,25 +1,36 @@
+import notifee, {
+  AndroidCategory,
+  AndroidImportance,
+  AndroidVisibility,
+  AuthorizationStatus,
+  EventType,
+  TriggerType,
+} from "@notifee/react-native";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import type { AICallSoundTemplate } from "./types";
 
 export const AI_CALL_CHANNELS: Record<
   AICallSoundTemplate,
-  { id: string; name: string; sound: string }
+  { id: string; name: string; androidSound: string; iosSound: string }
 > = {
   go_home: {
-    id: "ai-calls-go-home",
+    id: "ai-calls-go-home-v2",
     name: "IronWill — Пора домой",
-    sound: "go_home.wav",
+    androidSound: "go_home",
+    iosSound: "go_home.wav",
   },
   tasks_pending: {
-    id: "ai-calls-tasks-pending",
+    id: "ai-calls-tasks-pending-v2",
     name: "IronWill — Задачи на сегодня",
-    sound: "tasks_pending.wav",
+    androidSound: "tasks_pending",
+    iosSound: "tasks_pending.wav",
   },
   task_start: {
-    id: "ai-calls-task-start",
+    id: "ai-calls-task-start-v2",
     name: "IronWill — Начало задачи",
-    sound: "task_start.wav",
+    androidSound: "task_start",
+    iosSound: "task_start.wav",
   },
 };
 
@@ -36,45 +47,44 @@ export function configureNotifications() {
 
 export async function initializeNotifications() {
   configureNotifications();
-  const permission = await Notifications.requestPermissionsAsync({
-    ios: {
-      allowAlert: true,
-      allowSound: true,
-      allowBadge: true,
-      allowCriticalAlerts: true,
-    },
+
+  const settings = await notifee.requestPermission({
+    alert: true,
+    sound: true,
+    badge: true,
+    criticalAlert: true,
   });
-  if (!permission.granted) {
+
+  if (
+    settings.authorizationStatus === AuthorizationStatus.DENIED
+  ) {
     throw new Error("Notification permission denied");
   }
 
   if (Platform.OS === "android") {
     for (const ch of Object.values(AI_CALL_CHANNELS)) {
-      await Notifications.setNotificationChannelAsync(ch.id, {
+      await notifee.createChannel({
+        id: ch.id,
         name: ch.name,
-        importance: Notifications.AndroidImportance.MAX,
-        sound: ch.sound,
-        vibrationPattern: [0, 600, 300, 600, 300, 900],
-        enableVibrate: true,
+        importance: AndroidImportance.HIGH,
+        sound: ch.androidSound,
+        vibration: true,
+        vibrationPattern: [600, 300, 600, 300, 900],
         bypassDnd: true,
-        lockscreenVisibility:
-          Notifications.AndroidNotificationVisibility.PUBLIC,
+        visibility: AndroidVisibility.PUBLIC,
       });
     }
   }
 }
 
 export async function registerNotificationActions() {
-  await Notifications.setNotificationCategoryAsync("AI_CALL", [
+  await notifee.setNotificationCategories([
     {
-      identifier: "DONE",
-      buttonTitle: "✓ Выполнил",
-      options: { opensAppToForeground: false },
-    },
-    {
-      identifier: "SNOOZE",
-      buttonTitle: "⏰ +10 мин",
-      options: { opensAppToForeground: false },
+      id: "AI_CALL",
+      actions: [
+        { id: "DONE", title: "✓ Выполнил" },
+        { id: "SNOOZE", title: "⏰ +10 мин" },
+      ],
     },
   ]);
 }
@@ -93,31 +103,54 @@ export async function scheduleNotification(
 
   const channel = AI_CALL_CHANNELS[soundTemplate] ?? AI_CALL_CHANNELS.task_start;
 
-  return Notifications.scheduleNotificationAsync({
-    content: {
+  await notifee.createTriggerNotification(
+    {
+      id: callId,
       title: `📞 IronWill — ${title}`,
       body: message,
-      sound: channel.sound,
-      priority: Notifications.AndroidNotificationPriority.MAX,
-      interruptionLevel: "timeSensitive",
-      categoryIdentifier: "AI_CALL",
       data: {
         type: "TASK_CALL",
         callId,
-        taskId,
+        taskId: taskId ?? "",
         soundTemplate,
         title,
         message,
       },
+      android: {
+        channelId: channel.id,
+        category: AndroidCategory.CALL,
+        importance: AndroidImportance.HIGH,
+        sound: channel.androidSound,
+        loopSound: true,
+        ongoing: true,
+        autoCancel: false,
+        pressAction: { id: "default", launchActivity: "default" },
+        fullScreenAction: { id: "default", launchActivity: "default" },
+        actions: [
+          { title: "✓ Выполнил", pressAction: { id: "DONE" } },
+          { title: "⏰ +10 мин", pressAction: { id: "SNOOZE" } },
+        ],
+      },
+      ios: {
+        sound: channel.iosSound,
+        interruptionLevel: "timeSensitive",
+        categoryId: "AI_CALL",
+      },
     },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DATE,
-      date: scheduledAt,
-      channelId: channel.id,
-    },
-  });
+    {
+      type: TriggerType.TIMESTAMP,
+      timestamp: scheduledAt.getTime(),
+      alarmManager: {
+        allowWhileIdle: true,
+      },
+    }
+  );
+
+  return callId;
 }
 
 export async function cancelNotification(notificationId: string) {
-  await Notifications.cancelScheduledNotificationAsync(notificationId);
+  await notifee.cancelNotification(notificationId);
 }
+
+export { notifee, EventType };
