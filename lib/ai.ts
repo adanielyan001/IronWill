@@ -17,7 +17,7 @@ async function callGroq(systemPrompt: string, userPrompt: string, jsonMode = fal
     },
     body: JSON.stringify({
       model: GROQ_MODEL,
-      temperature: 0.7,
+      temperature: 0.65,
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       messages: [
         { role: "system", content: systemPrompt },
@@ -35,12 +35,57 @@ async function callGroq(systemPrompt: string, userPrompt: string, jsonMode = fal
   return data.choices?.[0]?.message?.content ?? "";
 }
 
+function buildPlanSystemPrompt(payload: any): string {
+  const lang = payload?.language || "ru";
+  const totalDays = Math.max(1, Math.min(30, Number(payload?.totalDays) || 7));
+  const startDate = payload?.startDate || new Date().toISOString().slice(0, 10);
+  const due = payload?.due || startDate;
+  const energy = Number(payload?.energy) || 3;
+
+  return `You are an elite, practical AI mentor and curriculum designer in the IronWill app.
+Your job: build a realistic, progressive, day-by-day action plan from ${startDate} to ${due} (total days: ${totalDays}) in language "${lang}".
+
+STRICT QUALITY RULES:
+1. NO FLUFF OR GENERIC TASKS. Never output vague tasks like "Study English 30 min" or "Do workout".
+2. Every task MUST contain a concrete action, measurable volume, and real study sources or specific exercises:
+   - Language learning: exact grammar/vocabulary topic, real trusted sources (e.g. BBC Learning English, Cambridge Grammar in Use, Anki 20 cards, YouTube shadowing of a specific dialogue), and an output check (e.g. write/speak 10 sentences).
+   - Fitness / Sports: exact exercises, sets, reps, rest times, and form focus (e.g. "5 min warm-up + 4x12 push-ups + 3x45s plank, 60s rest").
+   - Study / Career / Projects: exact module, deliverable, and verification checklist.
+3. Build clear progression from Day 1 to Day ${totalDays}: foundation -> active practice -> increasing difficulty -> spaced review -> final milestone by deadline.
+4. Adapt Day 1 intensity to today's energy (${energy}/5): if energy <= 2, keep Day 1 tasks shorter (15-25 min); if >= 4, make them deeper.
+5. Output 1 to 3 focused tasks per day (ideally 2), with realistic "HH:MM" start times and "min" between 10 and 60.
+6. Return EVERY day sequentially from day 1 to day ${totalDays}.
+
+OUTPUT STRICTLY VALID JSON (no markdown, no extra text):
+{
+  "days": [
+    {
+      "day": 1,
+      "date": "${startDate}",
+      "focus": "Short theme of the day",
+      "tasks": [
+        {
+          "title": "Concrete action + exercise/resource (short for list)",
+          "details": "Step-by-step instructions: what exactly to do, which book/site/channel/exercises to use, and how to verify completion.",
+          "resources": ["Concrete source or tool 1", "Concrete source 2"],
+          "time": "19:00",
+          "min": 25,
+          "quiz": [
+            { "q": "Short self-check question for this task?", "a": "Concise expected answer" }
+          ]
+        }
+      ]
+    }
+  ]
+}`;
+}
+
 export async function ai(mode: "plan" | "recovery" | "coach" | "study", payload: any) {
   const lang = payload?.language || "ru";
 
   if (mode === "plan") {
     const raw = await callGroq(
-      `You are a strict productivity planner. Respond ONLY with valid JSON in language "${lang}": {"tasks":[{"title":"...","time":"18:00","min":25,"quiz":[{"q":"...","a":"..."}]}]}`,
+      buildPlanSystemPrompt(payload),
       JSON.stringify(payload),
       true
     );
