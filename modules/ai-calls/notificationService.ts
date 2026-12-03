@@ -81,3 +81,20 @@ export async function scheduleNotification(
 export async function cancelNotification(notificationId: string) {
   await Notifications.cancelScheduledNotificationAsync(notificationId);
 }
+
+{
+  "expo": {
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/sounds/go_home.wav",
+            "./assets/sounds/tasks_pending.wav",
+            "./assets/sounds/task_start.wav"
+          ]
+        }
+      ]
+    ]
+  }
+}
