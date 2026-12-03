@@ -8,7 +8,16 @@
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/sounds/go_home.wav",
+            "./assets/sounds/tasks_pending.wav",
+            "./assets/sounds/task_start.wav"
+          ]
+        }
+      ],
       ["expo-localization", {"supportedLocales": ["ru", "en", "hy"]}],
       ["expo-location", {
         "locationAlwaysAndWhenInUsePermission": "IronWill uses your location to show your position on the map and power the optional Home Assistant and goal reminders.",
@@ -20,13 +29,24 @@
     ],
     "android": {
       "package": "com.ironwill.app",
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "POST_NOTIFICATIONS"]
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "USE_FULL_SCREEN_INTENT",
+        "WAKE_LOCK",
+        "SCHEDULE_EXACT_ALARM",
+        "VIBRATE"
+      ]
     },
     "ios": {
       "bundleIdentifier": "com.ironwill.app",
       "supportsTablet": false,
       "infoPlist": {
-        "UIBackgroundModes": ["location", "remote-notification"],
+        "UIBackgroundModes": ["location", "remote-notification", "audio"],
         "NSLocationWhenInUseUsageDescription": "IronWill uses your location to show your position on the map and set your home location.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "IronWill uses your location in the background for the optional Home Assistant.",
         "NSLocationAlwaysUsageDescription": "IronWill uses your location in the background for the optional Home Assistant."
