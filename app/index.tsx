@@ -57,6 +57,8 @@ import {
   completeAICall,
   snoozeAICall,
   cancelTaskCalls,
+  notifee,
+  EventType,
   type AICallSoundTemplate,
 } from "../modules/ai-calls";
 
@@ -910,9 +912,66 @@ export default function Home() {
       }
     });
 
+    const unsubNotifee = notifee.onForegroundEvent(async ({ type, detail }) => {
+      const data = detail.notification?.data as
+        | {
+            callId?: string;
+            taskId?: string;
+            soundTemplate?: AICallSoundTemplate;
+            title?: string;
+            message?: string;
+          }
+        | undefined;
+      if (!data?.callId) return;
+
+      if (type === EventType.DELIVERED || type === EventType.PRESS) {
+        await startIncomingCall({
+          callId: data.callId,
+          taskId: data.taskId || undefined,
+          title: data.title || detail.notification?.title || "IronWill",
+          message: data.message || detail.notification?.body || "",
+          soundTemplate: data.soundTemplate,
+        });
+      } else if (type === EventType.ACTION_PRESS) {
+        if (detail.pressAction?.id === "DONE") {
+          await stopCallAudio();
+          setActiveCall(null);
+          await notifee.cancelNotification(data.callId);
+          await markCallTaskDone(data.callId, data.taskId || undefined);
+        } else if (detail.pressAction?.id === "SNOOZE") {
+          await stopCallAudio();
+          setActiveCall(null);
+          await notifee.cancelNotification(data.callId);
+          await snoozeAICall(data.callId, 10).catch(() => {});
+        }
+      }
+    });
+
+    notifee.getInitialNotification().then((initialNotif) => {
+      const data = initialNotif?.notification?.data as
+        | {
+            callId?: string;
+            taskId?: string;
+            soundTemplate?: AICallSoundTemplate;
+            title?: string;
+            message?: string;
+          }
+        | undefined;
+      if (data?.callId) {
+        startIncomingCall({
+          callId: data.callId,
+          taskId: data.taskId || undefined,
+          title: data.title || initialNotif?.notification?.title || "IronWill",
+          message: data.message || initialNotif?.notification?.body || "",
+          soundTemplate: data.soundTemplate,
+        });
+      }
+    });
+
     return () => {
       receivedSub.remove();
       responseSub.remove();
+      unsubNotifee();
       stopCallAudio();
     };
   }, [settings.reminderMode, lang]);
