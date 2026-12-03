@@ -1,9 +1,12 @@
 export {
+  AI_CALL_CHANNELS,
   configureNotifications,
   initializeNotifications,
   registerNotificationActions,
   scheduleNotification,
   cancelNotification,
+  notifee,
+  EventType,
 } from "./notificationService";
 
 export {
