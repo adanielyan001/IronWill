@@ -10,14 +10,16 @@ import {
 } from "react-native";
 import MapView, { Circle, Marker, Region } from "react-native-maps";
 import * as Location from "expo-location";
-import type { RouteStop } from "./mockItinerary";
+import { tr, type Lang } from "../../../lib/i18n";
+import type { AppColors } from "../../../lib/theme";
 
 type Props = {
-  itinerary?: RouteStop[];
   homeLat?: number;
   homeLng?: number;
   homeRadius?: number;
   accent?: string;
+  lang: Lang;
+  colors: AppColors;
   onSelectHome?: (lat: number, lng: number) => void;
   onClose: () => void;
 };
@@ -27,24 +29,31 @@ export function RouteMapScreen({
   homeLng,
   homeRadius = 150,
   accent = "#ef4444",
+  lang,
+  colors,
   onSelectHome,
   onClose,
 }: Props) {
   const mapRef = useRef<MapView | null>(null);
+  const active = useRef(true);
+  const locating = useRef(false);
+  const locationSubscription = useRef<Location.LocationSubscription | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(
-    homeLat && homeLng ? { latitude: homeLat, longitude: homeLng } : null
-  );
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
   const locateMe = async () => {
+    if (locating.current) return;
+    locating.current = true;
     setLoading(true);
     setError(null);
+    setCoords(null);
+    locationSubscription.current?.remove();
+    locationSubscription.current = null;
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== "granted") {
-        setError("Location permission denied");
-        setLoading(false);
+        if (active.current) setError(tr(lang, "mapPermissionDenied"));
         return;
       }
       const pos = await Location.getCurrentPositionAsync({
@@ -54,6 +63,7 @@ export function RouteMapScreen({
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
       };
+      if (!active.current) return;
       setCoords(next);
       mapRef.current?.animateToRegion(
         {
@@ -63,60 +73,80 @@ export function RouteMapScreen({
         },
         450
       );
-    } catch {
-      setError("Could not get GPS location");
+      const subscription = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 5000,
+          distanceInterval: 10,
+        },
+        location => {
+          if (!active.current) return;
+          setCoords({
+            latitude: location.coords.latitude,
+            longitude: location.coords.longitude,
+          });
+        }
+      );
+      if (active.current) locationSubscription.current = subscription;
+      else subscription.remove();
+    } catch (locationError) {
+      if (active.current) setError(tr(lang, "mapLocationError"));
+      console.warn("Could not locate current device:", locationError);
     } finally {
-      setLoading(false);
+      if (active.current) setLoading(false);
+      locating.current = false;
     }
   };
 
   useEffect(() => {
+    active.current = true;
     void locateMe();
+    return () => {
+      active.current = false;
+      locationSubscription.current?.remove();
+      locationSubscription.current = null;
+    };
   }, []);
 
-  const initialRegion: Region = {
-    latitude: coords?.latitude ?? 40.8074,
-    longitude: coords?.longitude ?? 44.497,
+  const initialRegion: Region | undefined = coords ? {
+    latitude: coords.latitude,
+    longitude: coords.longitude,
     latitudeDelta: 0.015,
     longitudeDelta: 0.015,
-  };
+  } : undefined;
+  const styles = makeStyles(colors);
 
   return (
     <SafeAreaView style={styles.root}>
       <View style={styles.topBar}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>GPS & Live Map</Text>
+          <Text style={styles.title}>{tr(lang, "mapTitle")}</Text>
           <Text style={styles.subtitle}>
             {coords
               ? `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`
-              : "Searching GPS…"}
+              : tr(lang, "mapSearching")}
           </Text>
         </View>
-        <Pressable onPress={onClose} style={styles.closeBtn}>
-          <Text style={styles.closeBtnText}>Close</Text>
+        <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeBtn}>
+          <Text style={styles.closeBtnText}>{tr(lang, "mapClose")}</Text>
         </Pressable>
       </View>
 
       <View style={styles.mapWrap}>
-        <MapView
-          ref={mapRef}
-          style={StyleSheet.absoluteFill}
-          initialRegion={initialRegion}
-          showsUserLocation
-          showsMyLocationButton={false}
-        >
-          {coords && (
-            <Marker
-              coordinate={coords}
-              title="You"
-              pinColor={accent}
-            />
-          )}
-          {homeLat !== undefined && homeLng !== undefined && (
+        {initialRegion ? (
+          <MapView
+            ref={mapRef}
+            style={StyleSheet.absoluteFill}
+            initialRegion={initialRegion}
+            showsUserLocation
+            showsMyLocationButton={false}
+          >
+            {coords && <Marker coordinate={coords} title={tr(lang, "mapYou")} pinColor={accent} />}
+            {homeLat != null && homeLng != null && (
             <>
               <Marker
                 coordinate={{ latitude: homeLat, longitude: homeLng }}
-                title="Home"
+                title={tr(lang, "homeLocation")}
               />
               <Circle
                 center={{ latitude: homeLat, longitude: homeLng }}
@@ -125,13 +155,18 @@ export function RouteMapScreen({
                 fillColor="rgba(239,68,68,0.16)"
               />
             </>
-          )}
-        </MapView>
+            )}
+          </MapView>
+        ) : (
+          <View style={styles.emptyMap}>
+            <Text style={styles.emptyText}>{tr(lang, "mapUnavailable")}</Text>
+          </View>
+        )}
 
         {loading && (
           <View style={styles.loaderPill}>
             <ActivityIndicator color="#fff" size="small" />
-            <Text style={styles.loaderText}>Finding your location…</Text>
+            <Text style={styles.loaderText}>{tr(lang, "mapFinding")}</Text>
           </View>
         )}
 
@@ -142,16 +177,17 @@ export function RouteMapScreen({
         )}
 
         <View style={styles.bottomControls}>
-          <Pressable onPress={locateMe} style={styles.secondaryAction}>
-            <Text style={styles.secondaryActionText}>🎯 My Location</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr(lang, "mapMyLocation")}
+            onPress={() => void locateMe()} style={styles.secondaryAction}>
+            <Text style={styles.secondaryActionText}>🎯 {tr(lang, "mapMyLocation")}</Text>
           </Pressable>
 
           {coords && onSelectHome && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={() => onSelectHome(coords.latitude, coords.longitude)}
               style={[styles.primaryAction, { backgroundColor: accent }]}
             >
-              <Text style={styles.primaryActionText}>🏠 Save as Home</Text>
+              <Text style={styles.primaryActionText}>🏠 {tr(lang, "mapSaveAsHome")}</Text>
             </Pressable>
           )}
         </View>
@@ -160,8 +196,8 @@ export function RouteMapScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0b0d12" },
+const makeStyles = (colors: AppColors) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -169,18 +205,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.08)",
+    borderBottomColor: colors.border,
   },
-  title: { color: "#fff", fontSize: 18, fontWeight: "800" },
-  subtitle: { color: "#9ca3af", fontSize: 12, marginTop: 2 },
+  title: { color: colors.text, fontSize: 18, fontWeight: "800" },
+  subtitle: { color: colors.muted, fontSize: 12, marginTop: 2 },
   closeBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    backgroundColor: "#1f2430",
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
     borderRadius: 12,
   },
-  closeBtnText: { color: "#fff", fontWeight: "700" },
+  closeBtnText: { color: colors.text, fontWeight: "700" },
   mapWrap: { flex: 1, position: "relative" },
+  emptyMap: { flex: 1, justifyContent: "center", alignItems: "center", padding: 32, backgroundColor: colors.card },
+  emptyText: { color: colors.muted, textAlign: "center" },
   loaderPill: {
     position: "absolute",
     top: 14,
@@ -214,14 +254,14 @@ const styles = StyleSheet.create({
   },
   secondaryAction: {
     flex: 1,
-    backgroundColor: "rgba(17,20,28,0.94)",
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: colors.border,
     paddingVertical: 14,
     borderRadius: 16,
     alignItems: "center",
   },
-  secondaryActionText: { color: "#fff", fontWeight: "800", fontSize: 14 },
+  secondaryActionText: { color: colors.text, fontWeight: "800", fontSize: 14 },
   primaryAction: {
     flex: 1,
     paddingVertical: 14,

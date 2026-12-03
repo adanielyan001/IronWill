@@ -11,7 +11,7 @@
       "expo-notifications",
       ["expo-localization", {"supportedLocales": ["ru", "en", "hy"]}],
       ["expo-location", {
-        "locationAlwaysAndWhenInUsePermission": "IronWill uses your location to power the optional Home Assistant and goal reminders.",
+        "locationAlwaysAndWhenInUsePermission": "IronWill uses your location to show your position on the map and power the optional Home Assistant and goal reminders.",
         "isAndroidBackgroundLocationEnabled": true,
         "isAndroidForegroundServiceEnabled": true,
         "isIosBackgroundLocationEnabled": true
@@ -27,7 +27,7 @@
       "supportsTablet": false,
       "infoPlist": {
         "UIBackgroundModes": ["location", "remote-notification"],
-        "NSLocationWhenInUseUsageDescription": "IronWill uses your location for the optional Home Assistant.",
+        "NSLocationWhenInUseUsageDescription": "IronWill uses your location to show your position on the map and set your home location.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "IronWill uses your location in the background for the optional Home Assistant.",
         "NSLocationAlwaysUsageDescription": "IronWill uses your location in the background for the optional Home Assistant."
       }
