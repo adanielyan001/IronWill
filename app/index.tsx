@@ -35,6 +35,8 @@ import {
   ScheduleKey,
   SchedulePicker,
 } from "../components/home/SchedulePicker";
+import { RouteMapScreen } from "../modules/route/mobile";
+import { scheduleKeys, screenCopy } from "../lib/home";
 import { TaskQuiz } from "../components/home/TaskQuiz";
 import {
   QuickSessionCard,
@@ -87,6 +89,7 @@ export type State = {
 };
 
 type Settings = {
+  schedule: Partial<Record<ScheduleKey, string>>;
   language: Lang;
   themeMode: ThemeMode;
   accentHue: number;
@@ -357,6 +360,7 @@ const initial: State = {
 };
 
 const defaultSettings: Settings = {
+  schedule: {},
   language: detectLanguage(),
   themeMode: "system",
   accentHue: 22,
@@ -560,6 +564,7 @@ export default function Home() {
 
   const [tab, setTab] = useState<TabKey>("today");
   const [panel, setPanel] = useState<"settings" | "goal" | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const pageScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const focusOffset = useRef(0);
 
@@ -989,6 +994,17 @@ export default function Home() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={tr(lang, "mapTitle")}
+            onPress={() => setMapOpen(true)}
+            style={[
+              styles.gear,
+              { borderColor: colors.border, backgroundColor: colors.card },
+            ]}
+          >
+            <Text style={{ fontSize: 19 }}>📍</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel={tr(lang, "settingsTitle")}
             onPress={() => setPanel("settings")}
             style={[
@@ -1397,6 +1413,51 @@ export default function Home() {
         colors={colors}
         accent={accent}
       />}
+
+      {mapOpen && (
+        <Modal visible onRequestClose={() => setMapOpen(false)}
+          animationType="slide" presentationStyle="pageSheet">
+          <RouteMapScreen
+            homeLat={settings.homeLat}
+            homeLng={settings.homeLng}
+            homeRadius={settings.homeRadius}
+            accent={accent}
+            lang={lang}
+            colors={colors}
+            onClose={() => setMapOpen(false)}
+            onSelectHome={async (homeLat, homeLng) => {
+              const next = { ...settings, homeLat, homeLng };
+              try {
+                await updateSettings(next);
+              } catch (error) {
+                console.error("Could not save the selected home location:", error);
+                Alert.alert("IronWill", tr(lang, "settingsSaveError"));
+                return;
+              }
+              if (next.gpsEnabled) {
+                try {
+                  await enableHomeAssistant(next);
+                } catch (error: any) {
+                  console.error("Could not refresh GPS assistant after changing home:", error);
+                  const disabled = { ...next, gpsEnabled: false };
+                  try {
+                    await updateSettings(disabled);
+                  } catch (saveError) {
+                    console.error("Could not disable GPS after setup failed:", saveError);
+                  }
+                  Alert.alert(
+                    "IronWill",
+                    tr(lang, error?.message === "home-not-set" ? "setHome" : "permissionNeeded")
+                  );
+                  return;
+                }
+              }
+              setMapOpen(false);
+              Alert.alert("IronWill", tr(lang, "locationSaved"));
+            }}
+          />
+        </Modal>
+      )}
 
       <OnboardingGate
         visible={onboardingOpen}
@@ -2054,7 +2115,8 @@ function SettingsModal({
   const [local, setLocal] = useState(settings);
   const [choosingHue, setChoosingHue] = useState(false);
   const [showGoal, setShowGoal] = useState(initialPage === "goal");
-  const [section, setSection] = useState<"appearance" | "reminders" | "gpsTitle">("appearance");
+  const [section, setSection] = useState<"appearance" | "schedule" | "reminders" | "gpsTitle">("appearance");
+  const [editingSchedule, setEditingSchedule] = useState<ScheduleKey | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const busy = saving || (showGoal && generatingPlan);
@@ -2092,7 +2154,9 @@ function SettingsModal({
           return;
         }
       } else {
-        await disableHomeAssistant().catch(() => {});
+        await disableHomeAssistant().catch(error =>
+          console.warn("Could not disable GPS assistant:", error)
+        );
       }
       await update(next);
       onClose();
@@ -2149,16 +2213,31 @@ function SettingsModal({
                 <Text style={{ color: colors.text, fontWeight: "700" }}>{tr(lang, currentGoal ? "viewGoal" : "createGoal")}  ›</Text>
               </Pressable>
               <View style={modalStyles.wrap} accessibilityRole="tablist">
-                {(["appearance", "reminders", "gpsTitle"] as const).map(key => (
+                {(["appearance", "schedule", "reminders", "gpsTitle"] as const).map(key => (
                   <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: section === key }}
                     onPress={() => setSection(key)} style={[modalStyles.choice, {
                       borderColor: section === key ? accent : colors.border,
                       backgroundColor: section === key ? colors.soft : colors.card,
                     }]}>
-                    <Text style={{ color: colors.text }}>{tr(lang, key)}</Text>
+                    <Text style={{ color: colors.text }}>{key === "schedule" ? screenCopy[lang].schedule : tr(lang, key)}</Text>
                   </Pressable>
                 ))}
               </View>
+              {section === "schedule" && (
+                <>
+                  <Section title={screenCopy[lang].schedule} colors={colors} />
+                  {scheduleKeys.map(key => (
+                    <ScheduleField
+                      key={key}
+                      label={screenCopy[lang][key]}
+                      value={local.schedule[key] || ""}
+                      lang={lang}
+                      colors={colors}
+                      onPress={() => setEditingSchedule(key)}
+                    />
+                  ))}
+                </>
+              )}
               {section === "appearance" && (
                 <>
                   <Section title={tr(lang, "language")} colors={colors} />
@@ -2472,14 +2551,37 @@ function SettingsModal({
               )}
             </ScrollView>
             <View style={{ padding: 16, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }}
-                disabled={saving} onPress={save} style={[modalStyles.save, { backgroundColor: accent, marginTop: 0 }]}>
-                <Text style={{ color: colors.onAccent, fontWeight: "800", fontSize: 16 }}>
-                  {tr(lang, saving ? "saving" : "save")}
-                </Text>
-              </Pressable>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Pressable accessibilityRole="button" disabled={saving} onPress={onClose}
+                  style={[modalStyles.action, { flex: 1, justifyContent: "center", alignItems: "center", borderColor: colors.border, backgroundColor: colors.card }]}>
+                  <Text style={{ color: colors.text, fontWeight: "700" }}>{tr(lang, "close")}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }}
+                  disabled={saving} onPress={save} style={[modalStyles.save, { flex: 1, marginTop: 0 }]}>
+                  <Text style={{ color: colors.onAccent, fontWeight: "800", fontSize: 16 }}>
+                    {tr(lang, saving ? "saving" : "save")}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           </>
+        )}
+        {editingSchedule && (
+          <SchedulePicker
+            name={editingSchedule}
+            value={local.schedule[editingSchedule] || ""}
+            lang={lang}
+            colors={colors}
+            accent={accent}
+            onClose={() => setEditingSchedule(null)}
+            onApply={value => {
+              setLocal(previous => ({
+                ...previous,
+                schedule: { ...previous.schedule, [editingSchedule]: value },
+              }));
+              setEditingSchedule(null);
+            }}
+          />
         )}
       </SafeAreaView>
     </Modal>
