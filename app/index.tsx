@@ -1,4 +1,5 @@
 import { CoachConversation } from "../components/home/CoachConversation";
+import { planLength, readPlan, recoverySteps } from "../lib/planResult";
 import { GoalPanel } from "../components/home/GoalPanel";
 import { HueSlider } from "../components/home/HueSlider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -566,7 +567,10 @@ export default function Home() {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const [energy, setEnergy] = useState(3);
-  const [loading, setLoading] = useState(false);
+  const request = useRef<"plan" | "recovery" | null>(null);
+  const [pending, setPending] = useState<"plan" | "recovery" | null>(null);
+  const [recoveryFailed, setRecoveryFailed] = useState(false);
+  const loading = pending !== null;
   const [activeCall, setActiveCall] = useState<{
     callId: string;
     taskId?: string;
@@ -979,23 +983,21 @@ export default function Home() {
   async function generatePlanForGoal(
     targetGoal: string,
     targetDue: string,
-    targetLang: Lang
-  ): Promise<boolean> {
-    if (!targetGoal.trim() || !targetDue.trim()) {
-      Alert.alert("IronWill", tr(targetLang, "goalDeadline"));
-      return false;
-    }
-    setLoading(true);
+    targetLang: Lang,
+    finishOnboarding = false
+  ): Promise<string | null> {
+    if (request.current) return tr(targetLang, "aiThinking");
+    const startDate = today();
+    const totalDays = planLength(startDate, targetDue.trim());
+    if (!totalDays) return tr(targetLang, "validDeadline");
+    if (!targetGoal.trim()) return tr(targetLang, "yourGoal");
+    request.current = "plan";
+    setPending("plan");
     try {
-      const startMs = new Date(`${today()}T00:00:00`).getTime();
-      const dueMs = new Date(`${targetDue.trim()}T00:00:00`).getTime();
-      const totalDays = Number.isFinite(dueMs)
-        ? Math.max(1, Math.min(30, Math.ceil((dueMs - startMs) / 86_400_000) + 1))
-        : 7;
-
       const result = await ai("plan", {
         goal: targetGoal.trim(),
-        startDate: today(),
+        startDate,
+        schedule: settings.schedule,
         due: targetDue.trim(),
         totalDays,
         level: s.level ?? 1,
@@ -1007,57 +1009,33 @@ export default function Home() {
           .map((t) => ({ title: t.title, done: t.done })),
       });
 
-      const daysList = Array.isArray(result?.days)
-        ? result.days
-        : Array.isArray(result?.tasks)
-        ? [{ day: 1, date: today(), tasks: result.tasks }]
-        : [];
+      const tasks = readPlan(result, startDate, totalDays, String(Date.now()));
+      if (!tasks.some(task => task.date === startDate)) return tr(targetLang, "emptyPlan");
 
-      if (!daysList.length) {
-        throw new Error(tr(targetLang, "planError"));
+      const current = await loadState();
+      const replaceableTasks = current.tasks.filter(task => task.date >= startDate);
+      const nextState = {
+        ...current,
+        goal: targetGoal.trim(),
+        due: targetDue.trim(),
+        tasks: [...current.tasks.filter(task => task.date < startDate), ...tasks],
+      };
+      if (finishOnboarding) {
+        await AsyncStorage.multiSet([
+          [KEY, JSON.stringify(nextState)],
+          [ONBOARDING_KEY, "1"],
+          ["ironwill_language_selected", "1"],
+        ]);
+      } else {
+        await saveState(nextState);
       }
-
-      const tasks: Task[] = [];
-      daysList.forEach((dayItem: any, dayIdx: number) => {
-        const dayNum = Number(dayItem?.day) || dayIdx + 1;
-        const taskDate = addDays(dayNum - 1);
-        const dayTasks = Array.isArray(dayItem?.tasks) ? dayItem.tasks : [];
-
-        dayTasks.forEach((x: any, taskIdx: number) => {
-          tasks.push({
-            id: `${Date.now()}-${dayNum}-${taskIdx}`,
-            dayNumber: dayNum,
-            title: x.title,
-            details: x.details,
-            resources: Array.isArray(x.resources) ? x.resources : undefined,
-            time: x.time || "18:00",
-            min: Math.max(5, Math.min(60, Number(x.min) || 25)),
-            done: false,
-            date: taskDate,
-            quiz: x.quiz,
-          });
-        });
-      });
-
-      if (!tasks.length) {
-        throw new Error(tr(targetLang, "planError"));
-      }
-
-      const replaceableTasks = s.tasks.filter((t) => t.date >= today());
+      setS(nextState);
+      setRecoveryFailed(false);
       for (const previousTask of replaceableTasks) {
         await cancelTaskCalls(previousTask.id).catch((error) =>
           console.warn("Could not cancel previous Task Call:", error)
         );
       }
-
-      const nextState = {
-        ...s,
-        goal: targetGoal.trim(),
-        due: targetDue.trim(),
-        energy,
-        tasks: [...s.tasks.filter((t) => t.date < today()), ...tasks],
-      };
-      await update(nextState);
 
       const upcomingLimit = addDays(7);
       for (const task of tasks) {
@@ -1080,49 +1058,48 @@ export default function Home() {
           Alert.alert("AI Reminder", error?.message || tr(targetLang, "aiError"));
         }
       }
-      return true;
-    } catch (e: any) {
-      Alert.alert("AI", e?.message || tr(targetLang, "planError"));
-      return false;
+      return null;
+    } catch {
+      return tr(targetLang, "planError");
     } finally {
-      setLoading(false);
+      request.current = null;
+      setPending(null);
     }
   }
 
   async function runRecovery() {
-    const unfinished = todays.filter((t) => !t.done);
-    if (unfinished.length === 0) {
-      return Alert.alert("IronWill", tr(lang, "allDone"));
-    }
-    setLoading(true);
+    if (request.current) return;
+    const unfinished = todays.filter(task => !task.done);
+    if (!unfinished.length) return Alert.alert("IronWill", tr(lang, "allDone"));
+    request.current = "recovery";
+    setPending("recovery");
+    setRecoveryFailed(false);
     try {
-      const r = await ai("recovery", {
-        goal: s.goal,
-        tasks: unfinished,
-        energy,
-        language: lang,
+      const result = await ai("recovery", {
+        goal: s.goal, tasks: unfinished, energy, language: lang,
       });
-      const ids = new Set(unfinished.map((t) => t.id));
-      const recoveredList = Array.isArray(r?.tasks) ? r.tasks : [];
-      const newTasks = s.tasks.map((t) =>
-        ids.has(t.id)
-          ? {
-              ...t,
-              title:
-                recoveredList.find((x: any) => x.id === t.id)?.title || "5 min",
-              min: 5,
-            }
-          : t
-      );
-      await update({
-        ...s,
-        tasks: newTasks,
-        difficulty: Math.max(1, s.difficulty - 1),
+      const requested = new Set(unfinished.map(task => task.id));
+      const steps = recoverySteps(result, requested);
+      if (!steps.size) {
+        setRecoveryFailed(true);
+        return;
+      }
+      const current = await loadState();
+      const tasks = current.tasks.map(task => {
+        const title = steps.get(task.id);
+        if (!title || task.done) return task;
+        // The original instructions and quiz describe the longer task.
+        return { ...task, title, min: 5, details: undefined, resources: undefined, quiz: undefined };
       });
-    } catch (e: any) {
-      Alert.alert("AI", e?.message || tr(lang, "aiError"));
+      if (!tasks.some((task, i) => task !== current.tasks[i])) return;
+      const next = { ...current, tasks, difficulty: Math.max(1, current.difficulty - 1) };
+      await saveState(next);
+      setS(next);
+    } catch {
+      setRecoveryFailed(true);
     } finally {
-      setLoading(false);
+      request.current = null;
+      setPending(null);
     }
   }
 
@@ -1333,7 +1310,7 @@ export default function Home() {
                   </Pressable>
                   {nextTask && <Pressable accessibilityRole="button" disabled={loading}
                     style={styles.heroActionPill} onPress={runRecovery}>
-                    <Text style={styles.heroActionText}>{tr(lang, "recover")}</Text>
+                    <Text style={styles.heroActionText}>{tr(lang, pending === "recovery" ? "aiThinking" : recoveryFailed ? "retry" : "recover")}</Text>
                   </Pressable>}
                 </View>
               </View>
@@ -1530,9 +1507,9 @@ export default function Home() {
 
             <FadeSlideIn delay={320}>
               <Card title={tr(lang, "recoveryTitle")} styles={styles}>
-                <Text style={styles.text}>{tr(lang, "recoveryText")}</Text>
+                <Text accessibilityLiveRegion="polite" style={styles.text}>{tr(lang, recoveryFailed ? "recoveryError" : "recoveryText")}</Text>
                 <Button
-                  title={tr(lang, "recover")}
+                  title={tr(lang, pending === "recovery" ? "aiThinking" : recoveryFailed ? "retry" : "recover")}
                   styles={styles}
                   accent={accent}
                   disabled={loading}
@@ -1626,7 +1603,12 @@ export default function Home() {
 
       {panel && <SettingsModal
         initialPage={panel}
-        tasks={todays}
+        tasks={s.tasks.filter(task => task.date >= today())}
+        onOpenToday={() => {
+          setPanel(null);
+          setTab("today");
+          pageScroll.current?.scrollTo({ y: 0, animated: true });
+        }}
         onClose={() => setPanel(null)}
         settings={settings}
         update={updateSettings}
@@ -1642,7 +1624,8 @@ export default function Home() {
         onUpdateGoal={(newGoal, newDue) =>
           generatePlanForGoal(newGoal, newDue, settings.language)
         }
-        generatingPlan={loading}
+        generatingPlan={pending === "plan"}
+        requestBusy={loading}
         onTestAICall={testAICall}
         lang={lang}
         colors={colors}
@@ -1694,28 +1677,25 @@ export default function Home() {
         </Modal>
       )}
 
-      <OnboardingGate
-        visible={onboardingOpen}
+      {onboardingOpen && <OnboardingGate
         settings={settings}
         updateSettings={updateSettings}
         initialGoal={s.goal}
         initialDue={s.due}
         loading={loading}
         onFinish={async (chosenGoal, chosenDue, chosenLang) => {
-          const ok = await generatePlanForGoal(
+          const error = await generatePlanForGoal(
             chosenGoal,
             chosenDue,
-            chosenLang
+            chosenLang,
+            true
           );
-          if (ok) {
-            await AsyncStorage.setItem(ONBOARDING_KEY, "1");
-            await AsyncStorage.setItem("ironwill_language_selected", "1");
-            setOnboardingOpen(false);
-          }
+          if (!error) setOnboardingOpen(false);
+          return error;
         }}
         colors={colors}
         accent={accent}
-      />
+      />}
       <Modal
         visible={!!activeCall}
         animationType="slide"
@@ -2120,7 +2100,6 @@ function TaskRow({
 }
 
 function OnboardingGate({
-  visible,
   settings,
   updateSettings,
   initialGoal,
@@ -2130,16 +2109,16 @@ function OnboardingGate({
   colors,
   accent,
 }: {
-  visible: boolean;
   settings: Settings;
   updateSettings: (s: Settings) => Promise<void>;
   initialGoal: string;
   initialDue: string;
   loading: boolean;
-  onFinish: (goal: string, due: string, lang: Lang) => Promise<void>;
+  onFinish: (goal: string, due: string, lang: Lang) => Promise<string | null>;
   colors: AppColors;
   accent: string;
 }) {
+  const [planError, setPlanError] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
   const [goalText, setGoalText] = useState(initialGoal);
   const [dueText, setDueText] = useState(initialDue || addDays(7));
@@ -2149,10 +2128,6 @@ function OnboardingGate({
   const slideX = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!visible) return;
-    setStep(1);
-    setGoalText(initialGoal);
-    setDueText(initialDue || addDays(7));
     cardOpacity.setValue(0);
     cardScale.setValue(0.92);
     Animated.parallel([
@@ -2168,7 +2143,7 @@ function OnboardingGate({
         useNativeDriver: true,
       }),
     ]).start();
-  }, [visible, initialGoal, initialDue, cardOpacity, cardScale]);
+  }, [cardOpacity, cardScale]);
 
   const animateStepChange = (nextStep: 1 | 2) => {
     const dir = nextStep === 2 ? -24 : 24;
@@ -2187,8 +2162,6 @@ function OnboardingGate({
       }).start();
     });
   };
-
-  if (!visible) return null;
 
   const lang = settings.language;
   const copy = UI_COPY[lang] || UI_COPY.en;
@@ -2308,6 +2281,7 @@ function OnboardingGate({
                 </Text>
 
                 <TextInput
+                  editable={!loading}
                   value={goalText}
                   onChangeText={setGoalText}
                   placeholder={tr(lang, "goalPlaceholder")}
@@ -2333,6 +2307,7 @@ function OnboardingGate({
                     return (
                       <Pressable
                         key={p.label}
+                        disabled={loading}
                         onPress={() => setDueText(p.date)}
                         style={[
                           gateStyles.presetChip,
@@ -2359,6 +2334,7 @@ function OnboardingGate({
                 </View>
 
                 <TextInput
+                  editable={!loading}
                   value={dueText}
                   onChangeText={setDueText}
                   placeholder={tr(lang, "duePlaceholder")}
@@ -2373,6 +2349,7 @@ function OnboardingGate({
                   ]}
                 />
 
+                {!!planError && <Text accessibilityRole="alert" style={{ color: colors.text }}>{planError}</Text>}
                 <View style={gateStyles.actionsRow}>
                   <Pressable
                     disabled={loading}
@@ -2392,7 +2369,14 @@ function OnboardingGate({
 
                   <Pressable
                     disabled={loading || !goalText.trim() || !dueText.trim()}
-                    onPress={() => onFinish(goalText, dueText, lang)}
+                    onPress={async () => {
+                      setPlanError(null);
+                      try {
+                        setPlanError(await onFinish(goalText, dueText, lang));
+                      } catch {
+                        setPlanError(tr(lang, "settingsSaveError"));
+                      }
+                    }}
                     style={[
                       gateStyles.primaryBtn,
                       {
@@ -2407,7 +2391,7 @@ function OnboardingGate({
                     ]}
                   >
                     <Text style={gateStyles.primaryBtnText}>
-                      {loading ? tr(lang, "aiThinking") : copy.startJourney}
+                      {loading ? tr(lang, "aiThinking") : planError ? tr(lang, "retry") : copy.startJourney}
                     </Text>
                   </Pressable>
                 </View>
@@ -2423,6 +2407,8 @@ function OnboardingGate({
 function SettingsModal({
   initialPage,
   tasks,
+  onOpenToday,
+  requestBusy,
   onClose,
   settings,
   update,
@@ -2437,13 +2423,15 @@ function SettingsModal({
   accent,
 }: {
   initialPage: "settings" | "goal";
+  onOpenToday: () => void;
+  requestBusy: boolean;
   tasks: Task[];
   onClose: () => void;
   settings: Settings;
   update: (s: Settings) => Promise<void>;
   currentGoal: string;
   currentDue: string;
-  onUpdateGoal: (goal: string, due: string) => Promise<boolean>;
+  onUpdateGoal: (goal: string, due: string) => Promise<string | null>;
   onScheduleGoalReminder: (settings: Settings) => Promise<void>;
   generatingPlan: boolean;
   onTestAICall: () => Promise<unknown>;
@@ -2541,7 +2529,7 @@ function SettingsModal({
         {showGoal ? (
           <ScrollView key="goal" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16 }}>
             <GoalPanel goal={currentGoal} due={currentDue} tasks={tasks} lang={lang} colors={colors}
-              busy={generatingPlan} dateInDays={addDays} generate={onUpdateGoal} />
+              busy={requestBusy} generating={generatingPlan} dateInDays={addDays} generate={onUpdateGoal} onOpenToday={onOpenToday} />
           </ScrollView>
         ) : (
           <>
