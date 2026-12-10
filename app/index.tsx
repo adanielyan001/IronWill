@@ -1103,8 +1103,27 @@ export default function Home() {
     }
   }
 
-  async function askCoach(question: string): Promise<string> {
-    const answer = await ai("coach", { goal: s.goal, energy, progress: pct, question, language: lang });
+  async function askCoach(
+    question: string,
+    history: { role: "user" | "assistant"; content: string }[]
+  ): Promise<string> {
+    const answer = await ai("coach", {
+      question,
+      history,
+      language: lang,
+      context: {
+        goal: s.goal,
+        deadline: s.due,
+        energy,
+        progress: pct,
+        today: {
+          completed,
+          total: todays.length,
+          nextTask: nextTask?.title ?? null,
+        },
+        streak: s.streak,
+      },
+    });
     return cleanMarkdown(answer?.text || "");
   }
 
@@ -1520,8 +1539,18 @@ export default function Home() {
           </>
         )}
 
-        <CoachConversation visible={tab === "coach"} lang={lang} colors={colors}
-          prompts={QUICK_PROMPTS[lang]} ask={askCoach} />
+        <CoachConversation
+          visible={tab === "coach"}
+          lang={lang}
+          colors={colors}
+          prompts={QUICK_PROMPTS[lang]}
+          goal={s.goal}
+          progress={pct}
+          energy={energy}
+          completedTasks={completed}
+          totalTasks={todays.length}
+          ask={askCoach}
+        />
 
         {tab === "study" && (
           <FadeSlideIn>

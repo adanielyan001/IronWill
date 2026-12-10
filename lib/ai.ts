@@ -3,7 +3,14 @@ import Constants from "expo-constants";
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODEL = "openai/gpt-oss-20b";
 
-async function callGroq(systemPrompt: string, userPrompt: string, jsonMode = false) {
+type ChatMessage = { role: "user" | "assistant"; content: string };
+
+async function callGroq(
+  systemPrompt: string,
+  userPrompt: string,
+  jsonMode = false,
+  history: ChatMessage[] = []
+) {
   const apiKey = process.env.EXPO_PUBLIC_GROQ_API_KEY;
   if (!apiKey) {
     throw new Error("Missing EXPO_PUBLIC_GROQ_API_KEY");
@@ -21,6 +28,7 @@ async function callGroq(systemPrompt: string, userPrompt: string, jsonMode = fal
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       messages: [
         { role: "system", content: systemPrompt },
+        ...history,
         { role: "user", content: userPrompt },
       ],
     }),
@@ -110,12 +118,66 @@ export async function ai(mode: "plan" | "recovery" | "coach" | "study", payload:
     return JSON.parse(raw);
   }
 
+  const history: ChatMessage[] = Array.isArray(payload?.history)
+    ? payload.history
+        .filter(
+          (message: unknown): message is ChatMessage =>
+            typeof message === "object" &&
+            message !== null &&
+            "role" in message &&
+            (message.role === "user" || message.role === "assistant") &&
+            "content" in message &&
+            typeof message.content === "string"
+        )
+        .slice(-12)
+    : [];
+  const context =
+    typeof payload?.context === "object" && payload.context !== null
+      ? JSON.stringify(payload.context)
+      : "{}";
   const text = await callGroq(
-    `You are IronWill AI Coach. Answer concisely and practically in language "${lang}".`,
-    JSON.stringify(payload),
-    false
+    `You are IronWill, a thoughtful and practical AI assistant. Be warm, concise, and specific. Use the user's goal and current progress when relevant, remember the conversation, and suggest one achievable next step instead of generic motivation. Never claim to have changed tasks or settings. Respond in language "${lang}". Current user context: ${context}`,
+    typeof payload?.question === "string" ? payload.question : "",
+    false,
+    history
   );
   return { text };
+}
+
+export async function transcribeAudio(uri: string, language: string): Promise<string> {
+  const apiKey = process.env.EXPO_PUBLIC_GROQ_API_KEY;
+  if (!apiKey) {
+    throw new Error("Missing EXPO_PUBLIC_GROQ_API_KEY");
+  }
+
+  const fileName = uri.split("/").pop() || "voice-message.m4a";
+  type NativeFile = { uri: string; name: string; type: string };
+  // React Native FormData accepts local file URIs; DOM typings only allow Blob values.
+  const form = new FormData() as FormData & {
+    append(name: string, value: NativeFile): void;
+  };
+  form.append("file", {
+    uri,
+    name: fileName,
+    type: fileName.endsWith(".caf") ? "audio/x-caf" : "audio/mp4",
+  });
+  form.append("model", "whisper-large-v3-turbo");
+  form.append("language", language);
+
+  const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: form,
+  });
+  const data = (await response.json()) as { text?: unknown; error?: { message?: unknown } };
+  if (!response.ok) {
+    const message = data.error?.message;
+    throw new Error(typeof message === "string" ? message : `Transcription error (${response.status}).`);
+  }
+  if (typeof data.text !== "string" || !data.text.trim()) {
+    throw new Error("The audio transcription was empty.");
+  }
+  return data.text.trim();
 }
 
 export async function generateGoalReminder(payload: {
