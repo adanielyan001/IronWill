@@ -5,8 +5,6 @@ export {
   registerNotificationActions,
   scheduleNotification,
   cancelNotification,
-  notifee,
-  EventType,
 } from "./notificationService";
 
 export {

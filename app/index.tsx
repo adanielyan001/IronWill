@@ -20,7 +20,6 @@ import {
   View,
 } from "react-native";
 import * as Notifications from "expo-notifications";
-import { Audio } from "expo-av";
 import * as Speech from "expo-speech";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -58,8 +57,6 @@ import {
   completeAICall,
   snoozeAICall,
   cancelTaskCalls,
-  notifee,
-  EventType,
   type AICallSoundTemplate,
 } from "../modules/ai-calls";
 
@@ -578,8 +575,6 @@ export default function Home() {
     message: string;
     soundTemplate: AICallSoundTemplate;
   } | null>(null);
-  const callSoundRef = useRef<Audio.Sound | null>(null);
-
   const [focusDur, setFocusDur] = useState<25 | 50>(25);
   const [focusLeft, setFocusLeft] = useState<number | null>(null);
 
@@ -762,13 +757,6 @@ export default function Home() {
   async function stopCallAudio() {
     Vibration.cancel();
     Speech.stop();
-    if (callSoundRef.current) {
-      try {
-        await callSoundRef.current.stopAsync();
-        await callSoundRef.current.unloadAsync();
-      } catch {}
-      callSoundRef.current = null;
-    }
   }
 
   async function startIncomingCall(payload: {
@@ -789,25 +777,6 @@ export default function Home() {
     });
 
     Vibration.vibrate([0, 600, 400, 600], true);
-
-    try {
-      await Audio.setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: true,
-      });
-      const soundMap: Record<AICallSoundTemplate, any> = {
-        go_home: require("../assets/sounds/go_home.wav"),
-        tasks_pending: require("../assets/sounds/tasks_pending.wav"),
-        task_start: require("../assets/sounds/task_start.wav"),
-      };
-      const { sound } = await Audio.Sound.createAsync(
-        soundMap[soundTemplate] ?? soundMap.task_start,
-        { shouldPlay: true, isLooping: true }
-      );
-      callSoundRef.current = sound;
-    } catch (audioError) {
-      console.warn("Template sound unavailable, falling back to voice:", audioError);
-    }
 
     if (settings.reminderMode === "voice") {
       Speech.speak(payload.message, {
@@ -896,28 +865,8 @@ export default function Home() {
       }
     );
 
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (!response) return;
-      const data = response.notification.request.content.data as {
-        callId?: string;
-        taskId?: string;
-        soundTemplate?: AICallSoundTemplate;
-        title?: string;
-        message?: string;
-      };
-      if (data?.callId && response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-        startIncomingCall({
-          callId: data.callId,
-          taskId: data.taskId,
-          title: data.title || response.notification.request.content.title || "IronWill",
-          message: data.message || response.notification.request.content.body || "",
-          soundTemplate: data.soundTemplate,
-        });
-      }
-    });
-
-    const unsubNotifee = notifee.onForegroundEvent(async ({ type, detail }) => {
-      const data = detail.notification?.data as
+    Notifications.getLastNotificationResponseAsync().then((initialResponse) => {
+      const data = initialResponse?.notification.request.content.data as
         | {
             callId?: string;
             taskId?: string;
@@ -926,56 +875,33 @@ export default function Home() {
             message?: string;
           }
         | undefined;
-      if (!data?.callId) return;
-
-      if (type === EventType.DELIVERED || type === EventType.PRESS) {
-        await startIncomingCall({
-          callId: data.callId,
-          taskId: data.taskId || undefined,
-          title: data.title || detail.notification?.title || "IronWill",
-          message: data.message || detail.notification?.body || "",
-          soundTemplate: data.soundTemplate,
-        });
-      } else if (type === EventType.ACTION_PRESS) {
-        if (detail.pressAction?.id === "DONE") {
-          await stopCallAudio();
-          setActiveCall(null);
-          await notifee.cancelNotification(data.callId);
-          await markCallTaskDone(data.callId, data.taskId || undefined);
-        } else if (detail.pressAction?.id === "SNOOZE") {
-          await stopCallAudio();
-          setActiveCall(null);
-          await notifee.cancelNotification(data.callId);
-          await snoozeAICall(data.callId, 10).catch(() => {});
-        }
-      }
-    });
-
-    notifee.getInitialNotification().then((initialNotif) => {
-      const data = initialNotif?.notification?.data as
-        | {
-            callId?: string;
-            taskId?: string;
-            soundTemplate?: AICallSoundTemplate;
-            title?: string;
-            message?: string;
-          }
-        | undefined;
-      if (data?.callId) {
+      if (
+        data?.callId &&
+        initialResponse?.actionIdentifier ===
+          Notifications.DEFAULT_ACTION_IDENTIFIER
+      ) {
         startIncomingCall({
           callId: data.callId,
           taskId: data.taskId || undefined,
-          title: data.title || initialNotif?.notification?.title || "IronWill",
-          message: data.message || initialNotif?.notification?.body || "",
+          title:
+            data.title ||
+            initialResponse.notification.request.content.title ||
+            "IronWill",
+          message:
+            data.message ||
+            initialResponse.notification.request.content.body ||
+            "",
           soundTemplate: data.soundTemplate,
         });
+      }
+      if (initialResponse) {
+        Notifications.clearLastNotificationResponseAsync();
       }
     });
 
     return () => {
       receivedSub.remove();
       responseSub.remove();
-      unsubNotifee();
       stopCallAudio();
     };
   }, [settings.reminderMode, lang]);

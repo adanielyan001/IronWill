@@ -1,11 +1,3 @@
-import notifee, {
-  AndroidCategory,
-  AndroidImportance,
-  AndroidVisibility,
-  AuthorizationStatus,
-  EventType,
-  TriggerType,
-} from "@notifee/react-native";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import type { AICallSoundTemplate } from "./types";
@@ -48,44 +40,37 @@ export function configureNotifications() {
 export async function initializeNotifications() {
   configureNotifications();
 
-  const settings = await notifee.requestPermission({
-    alert: true,
-    sound: true,
-    badge: true,
-    criticalAlert: true,
+  const permissions = await Notifications.requestPermissionsAsync({
+    ios: {
+      allowAlert: true,
+      allowBadge: true,
+      allowSound: true,
+      allowCriticalAlerts: true,
+    },
   });
-
-  if (
-    settings.authorizationStatus === AuthorizationStatus.DENIED
-  ) {
+  if (!permissions.granted) {
     throw new Error("Notification permission denied");
   }
 
   if (Platform.OS === "android") {
-    for (const ch of Object.values(AI_CALL_CHANNELS)) {
-      await notifee.createChannel({
-        id: ch.id,
-        name: ch.name,
-        importance: AndroidImportance.HIGH,
-        sound: ch.androidSound,
-        vibration: true,
+    for (const channel of Object.values(AI_CALL_CHANNELS)) {
+      await Notifications.setNotificationChannelAsync(channel.id, {
+        name: channel.name,
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: channel.androidSound,
         vibrationPattern: [600, 300, 600, 300, 900],
         bypassDnd: true,
-        visibility: AndroidVisibility.PUBLIC,
+        lockscreenVisibility:
+          Notifications.AndroidNotificationVisibility.PUBLIC,
       });
     }
   }
 }
 
 export async function registerNotificationActions() {
-  await notifee.setNotificationCategories([
-    {
-      id: "AI_CALL",
-      actions: [
-        { id: "DONE", title: "✓ Выполнил" },
-        { id: "SNOOZE", title: "⏰ +10 мин" },
-      ],
-    },
+  await Notifications.setNotificationCategoryAsync("AI_CALL", [
+    { identifier: "DONE", buttonTitle: "✓ Выполнил" },
+    { identifier: "SNOOZE", buttonTitle: "⏰ +10 мин" },
   ]);
 }
 
@@ -101,11 +86,11 @@ export async function scheduleNotification(
     throw new Error("AI Call time must be in the future");
   }
 
-  const channel = AI_CALL_CHANNELS[soundTemplate] ?? AI_CALL_CHANNELS.task_start;
+  const channel =
+    AI_CALL_CHANNELS[soundTemplate] ?? AI_CALL_CHANNELS.task_start;
 
-  await notifee.createTriggerNotification(
-    {
-      id: callId,
+  const notificationId = await Notifications.scheduleNotificationAsync({
+    content: {
       title: `📞 IronWill — ${title}`,
       body: message,
       data: {
@@ -116,41 +101,23 @@ export async function scheduleNotification(
         title,
         message,
       },
-      android: {
-        channelId: channel.id,
-        category: AndroidCategory.CALL,
-        importance: AndroidImportance.HIGH,
-        sound: channel.androidSound,
-        loopSound: true,
-        ongoing: true,
-        autoCancel: false,
-        pressAction: { id: "default", launchActivity: "default" },
-        fullScreenAction: { id: "default", launchActivity: "default" },
-        actions: [
-          { title: "✓ Выполнил", pressAction: { id: "DONE" } },
-          { title: "⏰ +10 мин", pressAction: { id: "SNOOZE" } },
-        ],
-      },
-      ios: {
-        sound: channel.iosSound,
-        interruptionLevel: "timeSensitive",
-        categoryId: "AI_CALL",
-      },
+      sound: channel.iosSound,
+      categoryIdentifier: "AI_CALL",
+      interruptionLevel: "timeSensitive",
+      priority: "max",
+      vibrate: [600, 300, 600, 300, 900],
     },
-    {
-      type: TriggerType.TIMESTAMP,
-      timestamp: scheduledAt.getTime(),
-      alarmManager: {
-        allowWhileIdle: true,
-      },
-    }
-  );
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: scheduledAt,
+      channelId: channel.id,
+    },
+  });
 
-  return callId;
+  return notificationId;
 }
 
 export async function cancelNotification(notificationId: string) {
-  await notifee.cancelNotification(notificationId);
+  await Notifications.cancelScheduledNotificationAsync(notificationId);
+  await Notifications.dismissNotificationAsync(notificationId);
 }
-
-export { notifee, EventType };
