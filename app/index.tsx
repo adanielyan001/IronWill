@@ -3,6 +3,7 @@ import { planLength, readPlan, recoverySteps } from "../lib/planResult";
 import { GoalPanel } from "../components/home/GoalPanel";
 import { HueSlider } from "../components/home/HueSlider";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   Alert,
   Animated,
@@ -39,6 +40,7 @@ import {
   SchedulePicker,
 } from "../components/home/SchedulePicker";
 import { RouteMapScreen } from "../modules/route/mobile";
+import { MovementArchive } from "../components/home/MovementArchive";
 import { scheduleKeys, screenCopy } from "../lib/home";
 import { TaskQuiz } from "../components/home/TaskQuiz";
 import {
@@ -51,7 +53,6 @@ import { disableHomeAssistant, enableHomeAssistant } from "../lib/location";
 import {
   configureNotifications,
   initializeNotifications,
-  registerNotificationActions,
   createAICall,
   getAICall,
   completeAICall,
@@ -579,13 +580,16 @@ export default function Home() {
   const [focusLeft, setFocusLeft] = useState<number | null>(null);
 
   const [tab, setTab] = useState<TabKey>("today");
-  const [panel, setPanel] = useState<"settings" | "goal" | null>(null);
+  const [panel, setPanel] = useState<"goal" | null>(null);
+  const [userSettingsOpen, setUserSettingsOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [mapArchiveOpen, setMapArchiveOpen] = useState(false);
   const pageScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const focusOffset = useRef(0);
 
   useEffect(() => {
     pageScroll.current?.scrollTo({ y: 0, animated: false });
+    if (tab !== "profile") setUserSettingsOpen(false);
   }, [tab]);
 
   const progressAnim = useRef(new Animated.Value(0)).current;
@@ -608,9 +612,12 @@ export default function Home() {
         setLoaded(true);
 
         if (se.notifications) {
-          await initializeNotifications();
+          try {
+            await initializeNotifications();
+          } catch (error) {
+            console.warn("Notifications are unavailable during startup:", error);
+          }
         }
-        await registerNotificationActions();
       } catch (error) {
         console.error("Failed to load app data:", error);
         setLoaded(true);
@@ -1120,6 +1127,34 @@ export default function Home() {
   const challengeList = CHALLENGE_DAYS[lang] || CHALLENGE_DAYS.en;
   const challengeIndex = Math.max(0, Math.min(29, (s.challenge.day || 1) - 1));
   const challengeDoneToday = s.challenge.lastCompletedDate === today();
+  const settingsProps = {
+    tasks: s.tasks.filter(task => task.date >= today()),
+    onOpenToday: () => {
+      setPanel(null);
+      setUserSettingsOpen(false);
+      setTab("today");
+      pageScroll.current?.scrollTo({ y: 0, animated: true });
+    },
+    requestBusy: loading,
+    settings,
+    update: updateSettings,
+    currentGoal: s.goal,
+    currentDue: s.due,
+    onScheduleGoalReminder: async (nextSettings: Settings) => {
+      await scheduleDailyGoalReminder({
+        settings: nextSettings,
+        goal: s.goal,
+        tasks: todays.map(({ title, done, time }) => ({ title, done, time })),
+      });
+    },
+    onUpdateGoal: (newGoal: string, newDue: string) =>
+      generatePlanForGoal(newGoal, newDue, settings.language),
+    generatingPlan: pending === "plan",
+    onTestAICall: testAICall,
+    lang,
+    colors,
+    accent,
+  };
 
   if (!loaded) {
     return (
@@ -1133,7 +1168,8 @@ export default function Home() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
+      {!(tab === "profile" && userSettingsOpen) && (
+        <View style={styles.header}>
         <View>
           <Text style={styles.brand}>
             Iron<Text style={{ color: accent }}>Will</Text>
@@ -1162,18 +1198,34 @@ export default function Home() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={tr(lang, "settingsTitle")}
-            onPress={() => setPanel("settings")}
+            accessibilityLabel={tr(lang, "user")}
+            onPress={() => {
+              setTab("profile");
+              setUserSettingsOpen(true);
+              pageScroll.current?.scrollTo({ y: 0, animated: true });
+            }}
             style={[
               styles.gear,
               { borderColor: colors.border, backgroundColor: colors.card },
             ]}
           >
-            <Text style={{ fontSize: 19 }}>⚙️</Text>
+            <Text style={{ fontSize: 19 }}>👤</Text>
           </Pressable>
         </View>
-      </View>
+        </View>
+      )}
 
+      {tab === "profile" && userSettingsOpen ? (
+        <SettingsModal
+          {...settingsProps}
+          initialPage="settings"
+          onClose={() => {
+            setUserSettingsOpen(false);
+            setTab("today");
+          }}
+          embedded
+        />
+      ) : (
       <ScrollView
         ref={pageScroll}
         keyboardShouldPersistTaps="handled"
@@ -1510,18 +1562,19 @@ export default function Home() {
               styles={styles}
               colors={colors}
               accent={accent}
-              onOpenSettings={() => setPanel("settings")}
             />
           </FadeSlideIn>
         )}
       </ScrollView>
+      )}
 
-      <View
-        style={[
-          styles.nav,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
+      {!(tab === "profile" && userSettingsOpen) && (
+        <View
+          style={[
+            styles.nav,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
         <Nav
           emoji="📅"
           label={tr(lang, "today")}
@@ -1548,87 +1601,131 @@ export default function Home() {
         />
         <Nav
           emoji="🛡️"
-          label={copy.profileTab}
+          label={tr(lang, "user")}
           active={tab === "profile"}
-          onPress={() => setTab("profile")}
+          onPress={() => {
+            setTab("profile");
+            setUserSettingsOpen(true);
+          }}
           styles={styles}
           accent={accent}
         />
-      </View>
+        </View>
+      )}
 
       {panel && <SettingsModal
+        {...settingsProps}
         initialPage={panel}
-        tasks={s.tasks.filter(task => task.date >= today())}
-        onOpenToday={() => {
-          setPanel(null);
-          setTab("today");
-          pageScroll.current?.scrollTo({ y: 0, animated: true });
-        }}
         onClose={() => setPanel(null)}
-        settings={settings}
-        update={updateSettings}
-        currentGoal={s.goal}
-        currentDue={s.due}
-        onScheduleGoalReminder={async (nextSettings) => {
-          await scheduleDailyGoalReminder({
-            settings: nextSettings,
-            goal: s.goal,
-            tasks: todays.map(({ title, done, time }) => ({ title, done, time })),
-          });
-        }}
-        onUpdateGoal={(newGoal, newDue) =>
-          generatePlanForGoal(newGoal, newDue, settings.language)
-        }
-        generatingPlan={pending === "plan"}
-        requestBusy={loading}
-        onTestAICall={testAICall}
-        lang={lang}
-        colors={colors}
-        accent={accent}
       />}
 
       {mapOpen && (
-        <Modal visible onRequestClose={() => setMapOpen(false)}
-          animationType="slide" presentationStyle="pageSheet">
-          <RouteMapScreen
-            homeLat={settings.homeLat}
-            homeLng={settings.homeLng}
-            homeRadius={settings.homeRadius}
-            accent={accent}
-            lang={lang}
-            colors={colors}
-            onClose={() => setMapOpen(false)}
-            onSelectHome={async (homeLat, homeLng) => {
-              const next = { ...settings, homeLat, homeLng };
-              try {
-                await updateSettings(next);
-              } catch (error) {
-                console.error("Could not save the selected home location:", error);
-                Alert.alert("IronWill", tr(lang, "settingsSaveError"));
-                return;
-              }
-              if (next.gpsEnabled) {
+        <Modal visible onRequestClose={() => {
+          setMapArchiveOpen(false);
+          setMapOpen(false);
+        }}
+          animationType="slide" presentationStyle="fullScreen">
+          {mapArchiveOpen ? (
+            <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+              <View style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                gap: 10,
+              }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr(lang, "mapBack")}
+                  onPress={() => setMapArchiveOpen(false)}
+                  style={{
+                    width: 42, height: 42, alignItems: "center", justifyContent: "center",
+                    borderRadius: 21, backgroundColor: colors.card,
+                  }}
+                >
+                  <Ionicons name="map-outline" size={20} color={colors.text} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr(lang, "mapClose")}
+                  onPress={() => {
+                    setMapArchiveOpen(false);
+                    setMapOpen(false);
+                  }}
+                  style={{
+                    width: 42, height: 42, alignItems: "center", justifyContent: "center",
+                    borderRadius: 21, backgroundColor: colors.card,
+                  }}
+                >
+                  <Ionicons name="close" size={23} color={colors.text} />
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 28 }}>
+                <MovementArchive lang={lang} colors={colors} accent={accent} />
+              </ScrollView>
+            </SafeAreaView>
+          ) : (
+            <RouteMapScreen
+              homeLat={settings.homeLat}
+              homeLng={settings.homeLng}
+              homeRadius={settings.homeRadius}
+              accent={accent}
+              lang={lang}
+              colors={colors}
+              onClose={() => setMapOpen(false)}
+              onOpenArchive={() => setMapArchiveOpen(true)}
+              onClearHome={async () => {
+                const next = {
+                  ...settings,
+                  homeLat: undefined,
+                  homeLng: undefined,
+                  gpsEnabled: false,
+                };
                 try {
-                  await enableHomeAssistant(next);
-                } catch (error: any) {
-                  console.error("Could not refresh GPS assistant after changing home:", error);
-                  const disabled = { ...next, gpsEnabled: false };
-                  try {
-                    await updateSettings(disabled);
-                  } catch (saveError) {
-                    console.error("Could not disable GPS after setup failed:", saveError);
-                  }
-                  Alert.alert(
-                    "IronWill",
-                    tr(lang, error?.message === "home-not-set" ? "setHome" : "permissionNeeded")
-                  );
+                  await updateSettings(next);
+                } catch (error) {
+                  console.error("Could not remove the saved home location:", error);
+                  Alert.alert("IronWill", tr(lang, "settingsSaveError"));
                   return;
                 }
-              }
-              setMapOpen(false);
-              Alert.alert("IronWill", tr(lang, "locationSaved"));
-            }}
-          />
+                await disableHomeAssistant().catch(error =>
+                  console.warn("Could not disable the GPS assistant after removing home:", error)
+                );
+                Alert.alert("IronWill", tr(lang, "mapHomeRemoved"));
+              }}
+              onSelectHome={async (homeLat, homeLng) => {
+                const next = { ...settings, homeLat, homeLng };
+                try {
+                  await updateSettings(next);
+                } catch (error) {
+                  console.error("Could not save the selected home location:", error);
+                  Alert.alert("IronWill", tr(lang, "settingsSaveError"));
+                  return false;
+                }
+                if (next.gpsEnabled) {
+                  try {
+                    await enableHomeAssistant(next);
+                  } catch (error: any) {
+                    console.error("Could not refresh GPS assistant after changing home:", error);
+                    const disabled = { ...next, gpsEnabled: false };
+                    try {
+                      await updateSettings(disabled);
+                    } catch (saveError) {
+                      console.error("Could not disable GPS after setup failed:", saveError);
+                    }
+                    Alert.alert(
+                      "IronWill",
+                      tr(lang, error?.message === "home-not-set" ? "setHome" : "permissionNeeded")
+                    );
+                    return false;
+                  }
+                }
+                Alert.alert("IronWill", tr(lang, "locationSaved"));
+                return true;
+              }}
+            />
+          )}
         </Modal>
       )}
 
@@ -1750,14 +1847,12 @@ function ProfileScreen({
   styles,
   colors,
   accent,
-  onOpenSettings,
 }: {
   s: State;
   lang: Lang;
   styles: ReturnType<typeof makeStyles>;
   colors: AppColors;
   accent: string;
-  onOpenSettings: () => void;
 }) {
   const copy = UI_COPY[lang] || UI_COPY.en;
   const level = s.level ?? calcLevel(s.xp);
@@ -1821,17 +1916,6 @@ function ProfileScreen({
               Level {level} / 10 • {s.xp} XP
             </Text>
           </View>
-          <Pressable
-            onPress={onOpenSettings}
-            style={[
-              styles.presetChip,
-              { borderColor: colors.border, backgroundColor: colors.input },
-            ]}
-          >
-            <Text style={[styles.presetChipText, { color: colors.text }]}>
-              ⚙️
-            </Text>
-          </Pressable>
         </View>
 
         <View style={styles.progress}>
@@ -2376,6 +2460,7 @@ function SettingsModal({
   lang,
   colors,
   accent,
+  embedded = false,
 }: {
   initialPage: "settings" | "goal";
   onOpenToday: () => void;
@@ -2393,6 +2478,7 @@ function SettingsModal({
   lang: Lang;
   colors: AppColors;
   accent: string;
+  embedded?: boolean;
 }) {
   const [local, setLocal] = useState(settings);
   const [choosingHue, setChoosingHue] = useState(false);
@@ -2468,18 +2554,38 @@ function SettingsModal({
     }
   };
 
-  return (
-    <Modal visible onRequestClose={dismiss} animationType="slide" presentationStyle="pageSheet">
-      <SafeAreaView style={[{ flex: 1, backgroundColor: colors.bg }]}>
-        <View style={modalStyles.head}>
-          <Text accessibilityRole="header" style={[modalStyles.title, { color: colors.text }]}>
-            {tr(lang, showGoal ? "yourGoal" : "settingsTitle")}
-          </Text>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={dismiss} hitSlop={8}>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>
-              {showGoal && initialPage === "settings" ? copy.backStep : tr(lang, "close")}
-            </Text>
-          </Pressable>
+  const screenContent = (
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <View style={[modalStyles.head, embedded && { justifyContent: "flex-start", gap: 12 }]}>
+          {embedded ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tr(lang, "close")}
+                disabled={busy}
+                onPress={dismiss}
+                hitSlop={8}
+              >
+                <Ionicons name="chevron-back" size={24} color={colors.text} />
+              </Pressable>
+              {showGoal && (
+                <Text accessibilityRole="header" style={[modalStyles.title, { color: colors.text }]}>
+                  {tr(lang, "yourGoal")}
+                </Text>
+              )}
+            </>
+          ) : (
+            <>
+              <Text accessibilityRole="header" style={[modalStyles.title, { color: colors.text }]}>
+                {tr(lang, showGoal ? "yourGoal" : "settingsTitle")}
+              </Text>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={dismiss} hitSlop={8}>
+                <Text style={{ color: colors.text, fontWeight: "700" }}>
+                  {showGoal && initialPage === "settings" ? copy.backStep : tr(lang, "close")}
+                </Text>
+              </Pressable>
+            </>
+          )}
         </View>
         {showGoal ? (
           <ScrollView key="goal" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16 }}>
@@ -2832,19 +2938,51 @@ function SettingsModal({
                 </>
               )}
             </ScrollView>
-            <View style={{ padding: 16, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                <Pressable accessibilityRole="button" disabled={saving} onPress={onClose}
-                  style={[modalStyles.action, { flex: 1, justifyContent: "center", alignItems: "center", borderColor: colors.border, backgroundColor: colors.card }]}>
-                  <Text style={{ color: colors.text, fontWeight: "700" }}>{tr(lang, "close")}</Text>
+            <View style={{
+              paddingHorizontal: 20,
+              paddingTop: 12,
+              paddingBottom: 16,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderColor: colors.border,
+              backgroundColor: colors.bg,
+            }}>
+              {embedded ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: saving, busy: saving }}
+                  disabled={saving}
+                  onPress={save}
+                  style={[modalStyles.save, {
+                    marginTop: 0,
+                    backgroundColor: accent,
+                    shadowColor: accent,
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.2,
+                    shadowRadius: 8,
+                    elevation: 3,
+                  }]}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                    <Ionicons name="checkmark" size={19} color={colors.onAccent} />
+                    <Text style={{ color: colors.onAccent, fontWeight: "800", fontSize: 16 }}>
+                      {tr(lang, saving ? "saving" : "save")}
+                    </Text>
+                  </View>
                 </Pressable>
-                <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }}
-                  disabled={saving} onPress={save} style={[modalStyles.save, { flex: 1, marginTop: 0 }]}>
-                  <Text style={{ color: colors.onAccent, fontWeight: "800", fontSize: 16 }}>
-                    {tr(lang, saving ? "saving" : "save")}
-                  </Text>
-                </Pressable>
-              </View>
+              ) : (
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <Pressable accessibilityRole="button" disabled={saving} onPress={onClose}
+                    style={[modalStyles.action, { flex: 1, justifyContent: "center", alignItems: "center", borderColor: colors.border, backgroundColor: colors.card }]}>
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>{tr(lang, "close")}</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }}
+                    disabled={saving} onPress={save} style={[modalStyles.save, { flex: 1, marginTop: 0 }]}>
+                    <Text style={{ color: colors.onAccent, fontWeight: "800", fontSize: 16 }}>
+                      {tr(lang, saving ? "saving" : "save")}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           </>
         )}
@@ -2865,6 +3003,13 @@ function SettingsModal({
             }}
           />
         )}
+      </View>
+  );
+
+  return embedded ? screenContent : (
+    <Modal visible onRequestClose={dismiss} animationType="slide" presentationStyle="pageSheet">
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        {screenContent}
       </SafeAreaView>
     </Modal>
   );

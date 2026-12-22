@@ -3,13 +3,20 @@
   "version": "1.1.0",
   "private": true,
   "main": "expo-router/entry",
-  "scripts": {"start":"expo start","android":"expo start --android","ios":"expo start --ios","web":"expo start --web"},
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web"
+  },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
     "@notifee/react-native": "^9.1.8",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.0.25",
+    "expo-audio": "~58.0.12",
     "expo-av": "^16.0.8",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-localization": "~58.0.5",
@@ -24,5 +31,8 @@
     "react-native": "0.88.1",
     "react-native-maps": "1.29.11"
   },
-  "devDependencies": {"@types/react":"~19.3.0","typescript":"~6.0.3"}
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
 }

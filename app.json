@@ -18,14 +18,32 @@
           ]
         }
       ],
-      ["expo-localization", {"supportedLocales": ["ru", "en", "hy"]}],
-      ["expo-location", {
-        "locationAlwaysAndWhenInUsePermission": "IronWill uses your location to show your position on the map and power the optional Home Assistant and goal reminders.",
-        "isAndroidBackgroundLocationEnabled": true,
-        "isAndroidForegroundServiceEnabled": true,
-        "isIosBackgroundLocationEnabled": true
-      }],
-      ["expo-image-picker", {"photosPermission": "IronWill uses photos as optional proof of completed work."}]
+      [
+        "expo-localization",
+        {
+          "supportedLocales": [
+            "ru",
+            "en",
+            "hy"
+          ]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "IronWill uses your location to show your position on the map, power the optional Home Assistant, and record your 7-day movement archive only when you enable it.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "IronWill uses photos as optional proof of completed work."
+        }
+      ],
+      "expo-audio"
     ],
     "android": {
       "package": "com.ironwill.app",
@@ -47,13 +65,19 @@
       "bundleIdentifier": "com.ironwill.app",
       "supportsTablet": false,
       "infoPlist": {
-        "UIBackgroundModes": ["location", "remote-notification", "audio"],
+        "UIBackgroundModes": [
+          "location",
+          "remote-notification",
+          "audio"
+        ],
         "NSMicrophoneUsageDescription": "IronWill uses your microphone only when you choose to dictate a message to the AI assistant.",
         "NSLocationWhenInUseUsageDescription": "IronWill uses your location to show your position on the map and set your home location.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "IronWill uses your location in the background for the optional Home Assistant.",
-        "NSLocationAlwaysUsageDescription": "IronWill uses your location in the background for the optional Home Assistant."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "IronWill uses your location in the background for the optional Home Assistant and, only when enabled, your 7-day movement archive.",
+        "NSLocationAlwaysUsageDescription": "IronWill uses your location in the background for the optional Home Assistant and, only when enabled, your 7-day movement archive."
       }
     },
-    "extra": {"apiUrl": "http://185.167.217.93:3000"}
+    "extra": {
+      "apiUrl": "http://185.167.217.93:3000"
+    }
   }
 }
